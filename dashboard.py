@@ -587,6 +587,15 @@ def render(title, tabs, link, banner=""):
   header .links svg {{ display: block; fill: {INK}; }}
   .banner {{ background: #fdf6e8; border: 1px solid #f0dcb4; color: #44403c; font-size: 14px;
             padding: 8px 16px; border-radius: 10px; max-width: 1248px; margin: 12px auto 0; }}
+  .find {{ border: 1px solid #ebe7e3; border-radius: 10px; padding: 8px 16px; max-width: 1248px; margin: 12px auto 0;
+          display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; font-size: 14px; }}
+  .find .tag {{ background: {GRID}; color: #57534e; border-radius: 99px; padding: 2px 10px; font-size: 12px; margin-right: 8px; }}
+  .find .bars {{ flex: 1 1 320px; max-width: 520px; }}
+  .find .b {{ display: grid; grid-template-columns: 130px 1fr 52px; align-items: center; gap: 8px; font-size: 13px; line-height: 1.45; }}
+  .find .b i {{ display: block; height: 8px; border-radius: 4px; }}
+  .find .b b {{ font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }}
+  .find .span {{ color: {GREY}; font-size: 12px; }}
+  @media (max-width: 1280px) {{ .find {{ margin-left: 16px; margin-right: 16px; }} }}
   main {{ max-width: 1280px; margin: 0 auto; padding: 18px 16px 40px; }}
   .models {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }}
   .models span {{ color: {GREY}; font-size: 13px; margin-right: 4px; }}
@@ -667,6 +676,12 @@ const resize = () => {{
   document.querySelector(".models").style.display = document.querySelector("section.active.shared") ? "none" : "";
   document.querySelectorAll("section.active .plotly-graph-div").forEach(g => {{ if (g.offsetParent) Plotly.Plots.resize(g); }});
 }};
+// a link can open one tab: backtest.html#tab-t3
+const hashTab = () => {{
+  const b = document.querySelector(`nav button[data-tab="${{location.hash.replace("#tab-", "")}}"]`);
+  if (b && location.hash.startsWith("#tab-")) b.click();
+}};
+window.addEventListener("hashchange", hashTab);
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {{
   document.querySelectorAll("nav button, section").forEach(e => e.classList.remove("active"));
   b.classList.add("active");
@@ -684,6 +699,7 @@ document.querySelectorAll(".models button").forEach(b => b.onclick = () => pick(
 let saved = null;
 try {{ saved = localStorage.getItem("battery-model"); }} catch (e) {{}}
 if (saved && document.querySelector(`.models button[data-model="${{saved}}"]`)) pick(saved);
+hashTab();
 </script>
 </body>
 </html>
@@ -880,12 +896,28 @@ swings inside the hour, a single park's own weather, intraday trading, activatio
 if Path("solar/results/summary.csv").exists():
     backtest_tabs["Solar and battery"] = solar_tab()
 
+
+def finding():
+    """what the split day earned in the backtest, for the top of the main page"""
+    split, one, da = (op[c].mean() for c in ["split day", "whole day", "day-ahead only"])
+    bars = "".join(f"<div class='b'><span>{name}</span><i style='width:{100 * v / max(split, one, da):.1f}%;background:{c}'></i>"
+                   f"<b>{eur(v)}</b></div>"
+                   for name, v, c in [("split over the day", split, GREEN), ("one market a day", one, TEAL),
+                                      ("day-ahead only", da, ACCENT)])
+    tab = "Helping Energinet"
+    return (f"<div class='find'><div><span class='tag'>Backtest</span>Splitting the battery between day-ahead and "
+            f"Energinet's reserves earned {split / da:.1f} times day-ahead only.<br>"
+            f"<span class='span'>€ a day, {op_span}, {len(op)} days</span> "
+            f"<a href='backtest.html#tab-t{list(backtest_tabs).index(tab)}'>{tab}</a></div>"
+            f"<div class='bars'>{bars}</div></div>")
+
+
 live_tabs = {k: v for k, v in [*[(k, v) for k, v in live_tabs.items() if k != "Method"],
                                 ("Helping Energinet", live_split()), ("Method", live_tabs["Method"])]}
 
 Path("docs").mkdir(exist_ok=True)
 Path("docs/index.html").write_text(
-    render("DK1 battery trading", live_tabs, "<a href='backtest.html'>Backtest</a>"), encoding="utf-8")
+    render("DK1 battery trading", live_tabs, "<a href='backtest.html'>Backtest</a>", finding()), encoding="utf-8")
 Path("docs/backtest.html").write_text(
     render("DK1 battery trading: backtest", backtest_tabs, "<a href='index.html'>&larr; Live</a>",
            f"<div class='banner'>Backtest, {bt_span}. Each day was planned on a forecast made without that day's "
