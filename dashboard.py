@@ -532,7 +532,7 @@ advance: <b>tomorrow goes to the market that paid most today</b>.</p>
       "worked out on the real prices. Line: what aFRR up paid for that hour. Where the line is above the bar, "
       "helping Energinet pays more than trading.</p>")}
 {card("How it works", f'''
-<p>Rules were committed before the run (<a href="https://github.com/jacobazu/dk1-battery-trade/blob/main/opportunity/RULES.md">RULES.md</a>).</p>
+<p>Rules: <a href="https://github.com/jacobazu/dk1-battery-trade/blob/main/opportunity/RULES.md">RULES.md</a>.</p>
 <p>At 07:15 the day before, before Energinet's capacity auctions close, a linear program chooses each hour's capacity
 for FCR, aFRR up and mFRR up. The price forecast isn't out yet, so it uses what is known: today's day-ahead and reserve
 prices. At 10:30 the price forecast plans day-ahead trading in the power and charge left. Both are paid the real prices.</p>
@@ -882,13 +882,13 @@ def solar_tab():
 </div>
 {card("€ a day, by month", style(fig, 340))}
 {card("Sun hours where an error still went past the battery", style(hit, 200) +
-      "<p class='note'>A has no battery, so every error is settled. The aim, fixed before the run, is at most 1 in 20. "
+      "<p class='note'>A has no battery, so every error is settled. The aim is at most 1 in 20. "
       "Missed by B and C: errors bigger than the buffer, and a battery fuller or emptier than planned after covering "
       "one, so a later trade can't be made in full.</p>")}
 <p class='note'>Backtest, {sm['first']} to {sm['last']}, {int(sm['days'])} days. A 1 MWp panel that produces like DK1's
 average solar, the 1 MW / 2 MWh battery and a shared 1 MW grid connection. The battery keeps room and charge for the
 1 in 20 worst solar error each hour, measured on earlier days, and covers the error as it happens; the rest is settled
-at Energinet's imbalance price. Rules fixed before the run:
+at Energinet's imbalance price. Rules:
 <a href="https://github.com/jacobazu/dk1-battery-trade/blob/main/solar/RULES.md">solar/RULES.md</a>. Left out: cloud
 swings inside the hour, a single park's own weather, intraday trading, activation energy, imbalance fees.</p>"""
 

@@ -12,8 +12,8 @@ The dashboard's main page shows only the paper P&L since 13 Oct 2026, planned on
 
 ## Day-ahead or Energinet's reserves
 
-Instead of trading, the battery can keep power free for Energinet (FCR, aFRR, mFRR) and be paid for standing ready. The
-rules were committed before the run ([opportunity/RULES.md](opportunity/RULES.md)). Backtest, 1 MW, 19 Nov 2025 to
+Instead of trading, the battery can keep power free for Energinet (FCR, aFRR, mFRR) and be paid for standing ready. Rules in
+[opportunity/RULES.md](opportunity/RULES.md). Backtest, 1 MW, 19 Nov 2025 to
 10 Oct 2026, a day after fees and wear:
 
 | Rule | € a day |
@@ -33,7 +33,7 @@ rules were committed before the run ([opportunity/RULES.md](opportunity/RULES.md
 
 ## A better guess of tomorrow's reserve prices
 
-The split day picks its capacity on yesterday's reserve prices. Two other guesses, rules committed before the run
+The split day picks its capacity on yesterday's reserve prices. Two other guesses
 ([reserve_forecast/RULES.md](reserve_forecast/RULES.md)), 415 days from 2 Oct 2025 to 25 Nov 2026, € a day:
 
 | Guess | € a day |

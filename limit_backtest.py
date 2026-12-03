@@ -7,7 +7,7 @@ from battery import battery_schedule
 from data import load_backtest, wide
 from risk import error_matrix, error_scenarios, ewma_vol, has_history, nw_test, worst_mean
 
-# set before running, compared with no limit (newey-west)
+# compared with no limit (newey-west)
 LIMITS = [100, 50, 25, 0]  # euro a bad day may lose on average
 
 fc = load_backtest()

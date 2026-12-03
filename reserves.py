@@ -2,7 +2,7 @@
 
 Each day the same 1 MW / 2 MWh battery does one thing: day-ahead arbitrage (this repo's plan after fees and wear),
 or selling 1 MW of capacity in FCR, aFRR up or mFRR up. The reserve bids for day D close around 07:30 on D-1, when
-D-1's prices in every market are known. Rule, fixed before it was run: day D goes to the market that paid most on
+D-1's prices in every market are known. Rule: day D goes to the market that paid most on
 D-1 (a tie goes to day-ahead).
 
 Simplified: in the reserve markets the battery bids 0 and is paid the hourly clearing price (price taker).

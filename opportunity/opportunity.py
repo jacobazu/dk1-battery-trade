@@ -1,4 +1,4 @@
-"""What does it cost a battery to help Energinet? Rules in opportunity/RULES.md, fixed before this was run.
+"""What does it cost a battery to help Energinet? Rules in opportunity/RULES.md.
 
 Each day one linear program picks the day-ahead plan and the capacity held for FCR, aFRR up and mFRR up, decided at
 07:30 the day before on the forecast and the day before's reserve prices, then paid at the real prices.

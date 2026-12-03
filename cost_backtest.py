@@ -8,7 +8,7 @@ from costs import cost_of, costs
 from data import load_backtest, wide
 from risk import error_matrix, ewma_vol, has_history, nw_test
 
-# set before running, compared on revenue after costs (newey-west)
+# compared on revenue after costs (newey-west)
 CASES = {"main": costs(), "wear 10": costs(wear=10), "wear 40": costs(wear=40), "with tariffs": costs(tariffs=True)}
 
 fc = load_backtest()
