@@ -39,16 +39,18 @@ if abs(np.mean(net) - ref) > 0.05:
 
 # quarter-hour prices, and their hourly means against the price repo's prices
 q = quarters(f"{first:%Y-%m-%d}", f"{last + pd.Timedelta(days=1):%Y-%m-%d}")
-gaps, no_da, no_imb, odd = [], 0, 0, 0
+gaps, no_da, no_imb, odd = [], 0, 0, []
 for i in days:
     D = pd.Timestamp(dates[i])
-    p, m = day(q, D)
+    p, m = day(q, D, A[i])
     no_da += int(np.isnan(p).sum())
     no_imb += int(np.isnan(m).sum())
-    odd += int((q["date"] == D).sum() != 96)
+    if (q["date"] == D).sum() != 96:
+        odd.append(f"{D:%d %b %Y}")
     gaps.append(np.nanmax(np.abs(p.reshape(24, 4).mean(axis=1) - A[i])))
 gaps = np.array(gaps)
-print(f"quarter-hours: {len(q)}; days not 96 quarters: {odd}; no day-ahead price: {no_da}, no imbalance price: {no_imb}")
+print(f"quarter-hours: {len(q)}; days not 96 quarters: {', '.join(odd) or 'none'}; "
+      f"no day-ahead price: {no_da}, no imbalance price: {no_imb}")
 print(f"hourly mean of the quarters vs the price repo: largest gap {np.nanmax(gaps):.2f} €/MWh, "
       f"days with a gap over 0.05: {int((gaps > 0.05).sum())}")
 if no_da:

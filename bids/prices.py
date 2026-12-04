@@ -32,13 +32,14 @@ def quarters(start, end):
     return q.reset_index(drop=True)
 
 
-def day(q, date):
-    """96 day-ahead and imbalance prices for one danish day, 4 per hour. A clock-change hour gets its mean 4 times."""
-    price, imb = np.full(96, np.nan), np.full(96, np.nan)
+def day(q, date, hourly):
+    """96 day-ahead and imbalance prices for one danish day, 4 per hour. An hour without 4 quarters (clock change)
+    gets the price repo's hourly price, and the mean imbalance price of its quarters."""
+    price, imb = np.repeat(np.asarray(hourly, float), 4), np.full(96, np.nan)
     for h, x in q[q["date"] == date].groupby("hour"):
         sl = slice(4 * h, 4 * h + 4)
         if len(x) == 4:
             price[sl], imb[sl] = x["price"].to_numpy(), x["imbalance"].to_numpy()
         else:
-            price[sl], imb[sl] = x["price"].mean(), x["imbalance"].mean()
+            imb[sl] = x["imbalance"].mean()
     return price, imb
