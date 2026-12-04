@@ -1,7 +1,8 @@
 import numpy as np
+import pandas as pd
 from battery import battery_schedule
 from bids.curves import bid_curves, clear, deliver, price_points, runs, settle, weights
-from bids.score import day_rows
+from bids.score import compare, day_rows
 from costs import cost_of, costs
 
 C = costs()
@@ -59,6 +60,14 @@ def test_a_flat_curve_at_the_plan_earns_what_the_plan_earns():
     price = np.repeat(DAY, 4) + np.tile([-5.0, 0.0, 3.0, 2.0], 24)
     net = {(r["arm"], r["scoring"]): r["net"] for r in day_rows("d", DAY, S.mean(axis=0), DAY, x, P, price, price + 10)}
     assert np.isclose(net[("C", "quarter")], net[("A", "quarter")]) and np.isclose(net[("C", "hour")], net[("A", "hour")])
+
+
+def test_no_difference_gives_p_one():
+    a = np.random.default_rng(2).normal(100, 20, 40)
+    rows = [{"date": i, "arm": arm, "scoring": "quarter", "net": v + add, "off_mwh": 0.0, "off_vs_dayahead": 0.0,
+             "esett": 0.0} for i, v in enumerate(a) for arm, add in {"A": 0, "B": 3, "C": 3, "D": 10}.items()]
+    _, t = compare(pd.DataFrame(rows))
+    assert t.loc[t["test"] == "C - B", "p"].iloc[0] == 1.0 and np.isclose(t.loc[0, "gap_closed"], 0.3)
 
 
 def test_the_gap_is_paid_at_the_imbalance_price():

@@ -41,7 +41,7 @@ def holm(p):
 def compare(daily, scoring="quarter"):
     """Per bid: € a day, worst day, worst 5% of days, max drawdown, Sharpe, MWh off. Then C - A and C - B."""
     x = daily[daily["scoring"] == scoring]
-    d = x.pivot(index="date", columns="arm", values="net").sort_index()
+    d = x.pivot(index="date", columns="arm", values="net").sort_index().round(2)  # cents, no solver noise
     arms = []
     for a in ARMS:
         v = d[a]
@@ -55,8 +55,10 @@ def compare(daily, scoring="quarter"):
                      "off_eur_per_day": (g["off_vs_dayahead"] - g["esett"]).mean()})
     tests = []
     for other in ["A", "B"]:
-        m, p = nw_test((d["C"] - d[other]).to_numpy(), lag=7)
-        tests.append({"scoring": scoring, "test": f"C - {other}", "per_day": m, "p": p})
+        diff = (d["C"] - d[other]).to_numpy()
+        m, p = nw_test(diff, lag=7) if np.any(diff) else (0.0, 1.0)  # no difference at all: p = 1
+        tests.append({"scoring": scoring, "test": f"C - {other}", "per_day": m, "p": p,
+                      "days_differ": int(np.count_nonzero(diff))})
     for t, a in zip(tests, holm([t["p"] for t in tests])):
         t["p_holm"] = a
     tests[0]["gap_closed"] = (d["C"] - d["A"]).sum() / (d["D"] - d["A"]).sum()
