@@ -1,0 +1,5 @@
+scoring,test,per_day,p,days_differ,p_holm,gap_closed,curves_win
+quarter,C - A,0.238869,0.601935,130,0.622537,0.019775,False
+quarter,C - B,-0.023364,0.311269,1,0.622537,,
+hour,C - A,0.239021,0.601713,129,0.622537,0.019788,False
+hour,C - B,-0.023364,0.311269,1,0.622537,,
