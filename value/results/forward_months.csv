@@ -1,0 +1,13 @@
+trade_date,month,hours,price,how,eex
+2026-12-03,1,744,215.5,month,215.22
+2026-12-03,2,672,202.2,month,201.82
+2026-12-03,3,743,143.4,month,143.86
+2026-12-03,4,720,118.01,"Q2 2027, split by month pattern",116.97
+2026-12-03,5,744,115.85,"Q2 2027, split by month pattern",
+2026-12-03,6,720,129.0,"Q2 2027, split by month pattern",
+2026-12-03,7,744,116.11,"Q3 2027, split by month pattern",
+2026-12-03,8,744,136.49,"Q3 2027, split by month pattern",
+2026-12-03,9,720,134.24,"Q3 2027, split by month pattern",
+2026-12-03,10,745,120.86,"Q4 2027, split by month pattern",
+2026-12-03,11,720,142.82,"Q4 2027, split by month pattern",
+2026-12-03,12,744,125.26,"Q4 2027, split by month pattern",
