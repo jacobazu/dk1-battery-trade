@@ -1,0 +1,31 @@
+# backtest of the bid curves, rules in bids/RULES.md. runs on a change to the backtest, saves results
+name: bids backtest
+
+on:
+  push:
+    branches: [main]
+    paths: ["bids/backtest.py", ".github/workflows/bids_backtest.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pytest test_bids.py
+      - run: python bids/backtest.py
+      - name: Save results
+        run: |
+          git config user.name jacobazu
+          git config user.email jacobqazizada12@gmail.com
+          git add bids/results
+          git diff --cached --quiet || git commit -m bids
+          git pull --rebase && git push

@@ -1,4 +1,4 @@
-# bid curves for the day-ahead auction. for now tests, checks and timing, no profits
+# bid curves: tests on every change. the backtest is in bids_backtest.yml, live in bids_live.yml
 name: bids
 
 on:
@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,4 +21,3 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: pytest test_bids.py
-      - run: python bids/check.py
