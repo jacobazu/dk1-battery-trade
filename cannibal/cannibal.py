@@ -3,12 +3,16 @@ bought and from where. Descriptive, not a test. Writes cannibal/results/monthly.
     python cannibal/cannibal.py
 """
 import re
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from afrr_fix import fix_afrr  # noqa: E402
 
 API = "https://api.energidataservice.dk/dataset/"
 START = "2023-07-01"
@@ -29,6 +33,8 @@ def get(name, time_col, dk1=True, start=START):
             continue
         r.raise_for_status()
         d = pd.DataFrame(r.json()["records"])
+        if name == "AfrrReservesNordic":
+            d = fix_afrr(d)
         t = pd.to_datetime(d[time_col], utc=True).dt.tz_convert("Europe/Copenhagen").dt.tz_localize(None)
         print(name, len(d), "rows from", t.min(), flush=True)
         time.sleep(10)

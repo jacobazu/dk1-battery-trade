@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 import requests
 
+from afrr_fix import fix_afrr
+
 API = "https://api.energidataservice.dk/dataset/"
 START = "2023-07-01"
 OPTIONS = ["day-ahead", "FCR", "aFRR up", "mFRR up"]
@@ -35,7 +37,8 @@ def download(name, time_col, dk1):
             time.sleep(60 * (attempt + 1))
             continue
         r.raise_for_status()
-        return pd.DataFrame(r.json()["records"])
+        d = pd.DataFrame(r.json()["records"])
+        return fix_afrr(d) if name == "AfrrReservesNordic" else d
     raise RuntimeError(f"{name}: still rate limited")
 
 

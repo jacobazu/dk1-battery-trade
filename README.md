@@ -102,3 +102,7 @@ Backtest, 327 days from 18 Nov 2025 to 10 Oct 2026, scored per quarter-hour, €
 Code: [MIT](LICENSE). Not trading advice.
 
 Prices from [Energi Data Service](https://www.energidataservice.dk) (Energinet), used under "Conditions for use of Danish public-sector data". Not covered by the MIT License or endorsed by Energinet.
+
+Energinet changed DK1's past aFRR prices for 4 Jul 2025 to 16 Jan 2026 in early December 2026. They no longer match
+ENTSO-E's, and it is reported to Energinet. Until it's fixed, this repo uses those hours as they were on 26 Nov
+([afrr_fix.py](afrr_fix.py)).

@@ -26,5 +26,5 @@ jobs:
           git config user.name jacobazu
           git config user.email jacobqazizada12@gmail.com
           git add opportunity/results
-          git diff --cached --quiet || git commit -m "opportunity cost: results"
+          git diff --cached --quiet || git commit -m opportunity
           git pull --rebase && git push
