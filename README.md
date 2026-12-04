@@ -65,6 +65,31 @@ What 1 MW earns in each market, month by month since Jul 2023 ([cannibal/results
 - Day-ahead spreads grew, mostly in summer.
 - No public month-by-month count of DK1 batteries, so this is the price side only.
 
+## Bid curves instead of fixed volumes (WIP)
+
+The battery bids fixed volumes in the day-ahead auction. It could bid a curve for each hour instead: sell more if the
+price clears higher. I pick the curves with a two-stage stochastic program over up to 250 price scenarios, as Fleten
+and Kristoffersen (2007) did for a Nordic hydropower producer. One curve per hour has to work in every scenario:
+whatever clears, the battery must be able to deliver it and be empty at the start and end of the day. Rules:
+[bids/RULES.md](bids/RULES.md).
+
+Backtest, 327 days from 18 Nov 2025 to 10 Oct 2026, scored per quarter-hour, € a day after fees and wear:
+
+| Bid | € a day |
+|---|---|
+| Fixed volumes, today's plan | 176.64 |
+| Fixed volumes, planned on the average of the scenarios | 176.90 |
+| Curves | 176.88 |
+| Perfect foresight | 188.72 |
+
+- Every curve came out flat, all 7,848 hours, so the curves were the same as fixed volumes. They don't beat today's
+  plan (+0.24 € a day, Holm-adjusted p = 0.62).
+- A sloped curve sells more, or buys less, when its hour clears high. Then the charge left at midnight depends on the
+  prices, but the battery has to be empty at midnight in every scenario. The program chose flat curves every time.
+- A hydro producer can keep water for the next day, so its curves can slope.
+- Left out: a value for charge left at midnight, Nord Pool's block and linked orders, intraday.
+- Live curves are saved each morning before the auction, from 5 Dec 2026, and judged on 1 Jun 2027.
+
 ## Where the costs come from
 
 - Nord Pool fee: 0.055 €/MWh bought or sold ([fee schedule 2026](https://www.nordpoolgroup.com/4a7ad8/globalassets/trading-and-services/nord-pool-fee-schedule-2026-nordic-and-baltic-market.pdf)). The yearly fee is left out.

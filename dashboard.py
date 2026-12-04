@@ -82,10 +82,10 @@ def holm(p):
     return out
 
 
-def style(fig, height, top=10):
+def style(fig, height, top=10, hover="x unified"):
     fig.update_layout(
         height=height, margin=dict(l=10, r=10, t=top, b=10), font=dict(family=FONT, color=GREY, size=12),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", hovermode="x unified",
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", hovermode=hover,
         legend=dict(orientation="h", x=0, y=-0.15, font=dict(color=INK)),
         hoverlabel=dict(bgcolor="#ffffff", bordercolor="#e7e5e4", font=dict(color=INK, family=FONT)))
     fig.update_xaxes(showgrid=False, zeroline=False, linecolor=LINE, color=GREY)
@@ -895,6 +895,89 @@ swings inside the hour, a single park's own weather, intraday trading, activatio
 
 if Path("solar/results/summary.csv").exists():
     backtest_tabs["Solar and battery"] = solar_tab()
+
+
+# bid curves against fixed volumes, bids/RULES.md, results from bids/backtest.py
+def bids_tab():
+    from bids.curves import LEVELS
+    sm = pd.read_csv("bids/results/summary.csv").set_index(["scoring", "arm"])
+    q, h = sm.loc["quarter"], sm.loc["hour"]
+    main = pd.read_csv("bids/results/tests.csv").set_index(["scoring", "test"]).loc[("quarter", "C - A")]
+    win = str(main["curves_win"]).strip().lower() == "true"
+    cv = pd.read_csv("bids/results/curves.csv")
+    vol = cv.filter(regex=r"^v\d+$")
+    sloped = int((vol.max(axis=1) - vol.min(axis=1) > 1e-3).sum())
+    timeouts = int((cv.groupby("date")["status"].first() == -1).sum())
+    dl = pd.read_csv("bids/results/daily.csv", parse_dates=["date"])
+    d = dl[dl["scoring"] == "quarter"].pivot(index="date", columns="arm", values="net").round(2)
+    first, last = d.index.min(), d.index.max()
+
+    names = {"A": "A: today's plan, fixed volumes", "B": "B: fixed, planned on the scenario average",
+             "C": "C: curves", "D": "D: perfect foresight"}
+    gain = {a: q.loc[a, "per_day"] - q.loc["A", "per_day"] for a in "CBD"}
+    bars = go.Figure(go.Bar(y=[names[a] for a in gain], x=list(gain.values()), orientation="h",
+                            marker_color=[ACCENT if a == "C" else BEIGE for a in gain],
+                            text=[f"{v:+.2f} €" for v in gain.values()], textposition="outside", cliponaxis=False,
+                            hovertemplate="%{x:+.2f} € a day<extra></extra>"))
+    bars.update_yaxes(autorange="reversed")
+    bars.update_xaxes(ticksuffix=" €", range=[1.2 * min(0, *gain.values()), 1.2 * max(0, *gain.values())])  # room for labels
+    cum = (d["C"] - d["A"]).cumsum()
+    line = go.Figure(go.Scatter(x=cum.index, y=cum, mode="lines", line=dict(color=ACCENT, width=2),
+                                showlegend=False, hovertemplate="%{y:+,.0f} €<extra></extra>"))
+    line.add_hline(y=0, line=dict(color=BEIGE, width=1))
+    line.update_yaxes(ticksuffix=" €")
+
+    cols = [("per_day", "€ a day", "{:,.2f}"), ("worst_day", "Worst day", "{:,.0f}"),
+            ("worst_5pct", "Worst 5% of days, mean", "{:,.0f}"), ("max_drawdown", "Max drawdown", "{:,.0f}"),
+            ("sharpe", "Sharpe", "{:.1f}"), ("loss_days", "Loss days", "{:,.0f}"),
+            ("days_off", "Imbalance days", "{:,.0f}")]
+    late = (f"<p>On {timeouts} day{'s' if timeouts > 1 else ''} the program ran out of time and today's plan was "
+            "used.</p>" if timeouts else "")
+    head = "<tr><th>Bid</th>" + "".join(f"<th class='n'>{t}</th>" for _, t, _ in cols) + "</tr>"
+    body = "".join(f"<tr{' class=sel' if a == 'C' else ''}><td>{names[a]}</td>"
+                   + "".join(f"<td class='n'>{f.format(q.loc[a, c])}</td>" for c, _, f in cols) + "</tr>"
+                   for a in "ABCD")
+    rules = "https://github.com/jacobazu/dk1-battery-trade/blob/main/bids/RULES.md"
+    return f"""
+<div class='kpis'>
+{kpi("Main test", "Curves win" if win else "Curves don't win",
+     f"{main['per_day']:+.2f} € a day against today's plan, Holm p {main['p_holm']:.2f}", INK)}
+{kpi("Hours with a sloped curve", f"{sloped:,} of {len(cv):,}",
+     "all curves flat, the same as fixed volumes" if sloped == 0 else f"{len(cv) - sloped:,} flat", ACCENT)}
+{kpi("Curves", f"{q.loc['C', 'per_day']:,.2f} €", f"a day, against {q.loc['A', 'per_day']:,.2f} € for today's plan", TEAL)}
+{kpi("Perfect foresight", f"{q.loc['D', 'per_day']:,.2f} €",
+     f"a day, the curves get {main['gap_closed']:.0%} of the way there from today's plan", GREY)}
+</div>
+<div class='grid2'>
+<div>
+{card("€ a day more than today's plan, after fees and wear", style(bars, 220, hover="y unified"))}
+{card("Curves minus today's plan, running total", style(line, 260))}
+</div>
+{card("How it works", f'''
+<p>Rules: <a href="{rules}">bids/RULES.md</a>.</p>
+<p>Today the battery bids fixed volumes. Here it bids a curve for each hour instead: MW to sell or buy at
+{len(LEVELS)} prices, from the {100 * LEVELS[0]:.0f}th to the {100 * LEVELS[-1]:.0f}th percentile of the hour's price
+scenarios (up to {cv['scenarios'].max()}). One optimisation picks all 24 curves together, so the battery can deliver
+what clears in every scenario and is empty at the start and end of the day. A curve never sells less at a higher price,
+as Nord Pool requires.</p>
+<p>Each quarter-hour clears at its own price on the hour's curve. What the battery can't deliver is settled at the
+imbalance price.</p>
+<p><b>Why flat.</b> A sloped curve sells more, or buys less, when its hour clears high. Then the charge left at
+midnight depends on the prices, but the battery has to be empty in every scenario. The program chose flat curves every
+time.</p>
+{late}
+<p>Left out: block and linked orders, a value for charge left at midnight, intraday. Live curves are saved each
+morning before the auction and judged on 1 Jun 2027.</p>''')}
+</div>
+{card(f"Per bid, {len(d)} days", f"<table>{head}{body}</table>"
+      f"<p class='note'>€, per quarter-hour, after fees and wear. Scored per hour: curves "
+      f"{h.loc['C', 'per_day']:.2f}, today's plan {h.loc['A', 'per_day']:.2f} € a day.</p>")}
+<p class='note'>Backtest, {first:%d %b %Y} to {last:%d %b %Y}. A {SETUP['power_mw']} MW / {SETUP['cap_mwh']} MWh battery,
+its bids don't move the price.</p>"""
+
+
+if Path("bids/results/summary.csv").exists():
+    backtest_tabs["Bid curves"] = bids_tab()
 
 
 def finding():
