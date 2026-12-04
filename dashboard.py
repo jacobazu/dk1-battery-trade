@@ -966,8 +966,7 @@ imbalance price.</p>
 midnight depends on the prices, but the battery has to be empty in every scenario. The program chose flat curves every
 time.</p>
 {late}
-<p>Left out: block and linked orders, a value for charge left at midnight, intraday. Live curves are saved each
-morning before the auction and judged on 1 Jun 2027.</p>''')}
+<p>Left out: block and linked orders, a value for charge left at midnight, intraday.</p>''')}
 </div>
 {card(f"Per bid, {len(d)} days", f"<table>{head}{body}</table>"
       f"<p class='note'>€, per quarter-hour, after fees and wear. Scored per hour: curves "

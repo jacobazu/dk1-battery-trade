@@ -65,7 +65,7 @@ What 1 MW earns in each market, month by month since Jul 2023 ([cannibal/results
 - Day-ahead spreads grew, mostly in summer.
 - No public month-by-month count of DK1 batteries, so this is the price side only.
 
-## Bid curves instead of fixed volumes (WIP)
+## Bid curves instead of fixed volumes
 
 The battery bids fixed volumes in the day-ahead auction. It could bid a curve for each hour instead: sell more if the
 price clears higher. I pick the curves with a two-stage stochastic program over up to 250 price scenarios, as Fleten
@@ -88,7 +88,6 @@ Backtest, 327 days from 18 Nov 2025 to 10 Oct 2026, scored per quarter-hour, €
   prices, but the battery has to be empty at midnight in every scenario. The program chose flat curves every time.
 - A hydro producer can keep water for the next day, so its curves can slope.
 - Left out: a value for charge left at midnight, Nord Pool's block and linked orders, intraday.
-- Live curves are saved each morning before the auction, from 5 Dec 2026, and judged on 1 Jun 2027.
 
 ## Where the costs come from
 

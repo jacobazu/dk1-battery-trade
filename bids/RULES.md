@@ -76,3 +76,8 @@ earn more after all costs, on the same days?
 
 Rounding to Nord Pool's 0.1 MW lots, block orders, intraday trading, reserves, and any effect of the battery's bids
 on the price.
+
+## Changed 4 Dec 2026: no live test
+
+The bid curves are judged on the backtest only. Nothing is judged on 1 June 2027 and the live run stops. The curves
+already saved stay in `bids/`.
