@@ -1,6 +1,7 @@
 import numpy as np
 from battery import battery_schedule
 from bids.curves import bid_curves, clear, deliver, price_points, runs, settle, weights
+from bids.score import day_rows
 from costs import cost_of, costs
 
 C = costs()
@@ -48,6 +49,16 @@ def test_cannot_sell_from_empty():
     t[:4] = 0.25
     got, off = deliver(t)
     assert np.allclose(got, 0, atol=1e-7) and np.isclose(off.sum(), -1)
+
+
+def test_a_flat_curve_at_the_plan_earns_what_the_plan_earns():
+    S = scenarios()
+    q = battery_schedule(DAY, costs=C)
+    P = price_points(S)
+    x = np.repeat(q[:, None], P.shape[1], axis=1)
+    price = np.repeat(DAY, 4) + np.tile([-5.0, 0.0, 3.0, 2.0], 24)
+    net = {(r["arm"], r["scoring"]): r["net"] for r in day_rows("d", DAY, S.mean(axis=0), DAY, x, P, price, price + 10)}
+    assert np.isclose(net[("C", "quarter")], net[("A", "quarter")]) and np.isclose(net[("C", "hour")], net[("A", "hour")])
 
 
 def test_the_gap_is_paid_at_the_imbalance_price():

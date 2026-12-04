@@ -194,6 +194,7 @@ def settle(target, price, imbalance, setup=SETUP, dt=0.25):
         got, off = deliver(t, setup, dt, price)
     out = {"market": float(price @ t), "fee": FEE * float(np.abs(t).sum()), "imbalance": float(imbalance @ off),
            "esett": ESETT * float(np.abs(off).sum()), "wear": WEAR * float(got[got > 0].sum()),
-           "off_mwh": float(np.abs(off).sum())}
+           "off_mwh": float(np.abs(off).sum()),
+           "off_vs_dayahead": float((imbalance - price) @ off)}  # what the gaps cost against the day-ahead price
     out["net"] = out["market"] - out["fee"] + out["imbalance"] - out["esett"] - out["wear"]
     return out
