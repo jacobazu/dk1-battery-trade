@@ -1,0 +1,34 @@
+# battery value from forward prices: on a change to value/, runs it and saves value/results
+name: value
+
+on:
+  push:
+    branches: [main]
+    paths: ["value/*.py", "value/inputs/**", ".github/workflows/value.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: value
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python value/curve.py
+      - name: Save the results
+        run: |
+          git config user.name jacobazu
+          git config user.email jacobqazizada12@gmail.com
+          git add value/results
+          git diff --cached --quiet || git commit -m value
+          git pull --rebase && git push
