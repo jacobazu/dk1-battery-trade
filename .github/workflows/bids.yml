@@ -1,0 +1,24 @@
+# bid curves for the day-ahead auction. for now tests, checks and timing, no profits
+name: bids
+
+on:
+  push:
+    branches: [main]
+    paths: ["bids/**", "test_bids.py", ".github/workflows/bids.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pytest test_bids.py
+      - run: python bids/check.py
