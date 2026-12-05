@@ -30,3 +30,9 @@
 - If all three pass, the paths are used for the 2027 value.
 - If one fails, the value is still worked out, but the page says which measure failed and that the value is not
   trusted.
+
+## Changed 5 December 2026: wording
+
+Where this file says the value is not trusted, the page says instead that the value rests on an assumption, and names
+it: that the gaps between hours grow with the price level, as in the weeks the paths are drawn from. It also says
+which measure failed.
