@@ -5,13 +5,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prices import TZ, hourly
+from prices import TZ, history
 
 HERE = Path(__file__).parent
 OUT = HERE / "results"
 YEAR = 2027
-FROM, TO = "2015-01-01", "2026-12-01"  # price history, up to the valuation date's month
-SHAPE_FROM = "2023-12-01"              # hourly shape from the last three years
+SHAPE_FROM = "2024-12-01"  # hourly shape from the two years before, as the price paths
 
 
 def kind(r):
@@ -27,7 +26,7 @@ f = pd.read_csv(HERE / "inputs/forwards.csv", parse_dates=["start", "end"])
 f["kind"] = f.apply(kind, axis=1)
 day = f["trade_date"].iloc[0]
 
-hist = hourly(FROM, TO)
+hist = history()
 loc = hist.index.tz_convert(TZ)
 h = pd.DataFrame({"p": hist.to_numpy(), "year": loc.year, "month": loc.month, "we": loc.dayofweek >= 5,
                   "hour": loc.hour})

@@ -25,6 +25,8 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python value/curve.py
+      - run: python value/paths.py
+      - run: python value/check.py
       - name: Save the results
         run: |
           git config user.name jacobazu
