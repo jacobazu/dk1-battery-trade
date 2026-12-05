@@ -1,0 +1,4 @@
+measure,real,p5,p50,p95,passed
+"daily high minus low, €/MWh",134.8406,162.0759,173.673,187.1699,False
+share of hours below zero,0.0231,0.0354,0.0469,0.06,False
+"best battery profit, € a day",186.5933,224.4855,244.1913,267.8542,False
