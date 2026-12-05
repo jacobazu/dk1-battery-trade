@@ -21,7 +21,7 @@ from stress import stress_tests
 ACCENT, GREEN, RED, TEAL = "#c0800c", "#15803d", "#b91c1c", "#1c7fb0"
 INK, GREY, LINE, GRID, BEIGE = "#1c1917", "#78716c", "#e7e5e4", "#f0ece8", "#d6d3d1"
 AQUA, AMBER = "#9a5b06", "#b32640"
-FONT = "Instrument Sans, Segoe UI, Helvetica Neue, Arial, sans-serif"
+FONT = "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
 # github icon
 GITHUB_ICON = ('<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 '
                '3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94'
@@ -130,8 +130,8 @@ tomorrow = now_dk.normalize().tz_localize(None) + pd.Timedelta(days=1)
 missing = ""
 if latest < tomorrow:
     late = now_dk.hour >= 12
-    missing = (f"<div class='pill red'>No plan for {tomorrow:%a %d %b}{'' if late else ' yet · comes about 10:30'}"
-               f" · showing {day}</div>")
+    missing = (f"<div class='pill red'>No plan for {tomorrow:%a %d %b}{'' if late else ' yet, it comes about 10:30'}."
+               f" Showing {day}.</div>")
 
 # what each plan earned, side by side
 cmp_days = runs["ensemble"].dropna(subset=["realized"])[["date", "live", "perfect"]]
@@ -268,7 +268,7 @@ def model_pages(m):
 <div class='big'><div><span>{day}, expected</span><b>{eur(nxt['expected'])}</b></div>
 <div><span>bad day (1 in 20)</span><b style='color:{RED}'>{eur(nxt['floor'])}</b></div>
 {actual_piece}
-<div class='strip'><span>last {len(recent)} days · {k30} below the bad day</span>{promise_strip(recent)}</div></div>
+<div class='strip'><span>last {len(recent)} days, {k30} below the bad day</span>{promise_strip(recent)}</div></div>
 </div>
 <div class='grid2'>
 {card(f"The trade and its risk ({label})", plan_chart + fill_chart)}
@@ -324,7 +324,7 @@ def model_pages(m):
 {kpi(f"P&L since launch, after costs ({label})", eur(pnl.iloc[-1]) if len(lv) else "-", f"{len(lv)} days" if len(lv) else "", GREEN)}
 {kpi("Last day", eur(lv['realized'].iloc[-1]) if len(lv) else "-", f"{lv['date'].iloc[-1]:%a %d %b}" if len(lv) else "", ACCENT)}
 {kpi("Share of perfect foresight", f"{lv['realized'].sum() / lv['perfect'].sum():.0%}" if len(lv) else "-", f"backtest {bt_share:.0%}", TEAL)}
-{kpi("Bad days (below the 1 in 20 case)", f"{lv_miss} of {len(lv)}", f"aim about {0.05 * len(lv):.0f} · drawdown {eur(drawdown)}", RED)}
+{kpi("Bad days (below the 1 in 20 case)", f"{lv_miss} of {len(lv)}", f"aim about {0.05 * len(lv):.0f}, drawdown {eur(drawdown)}", RED)}
 </div>
 <div class='grid2'>
 <div>{card("P&L since launch, added up", pnl_chart)}{card(f"P&L per day ({label})", daily_chart)}</div>
@@ -489,7 +489,7 @@ backtest_tabs = {
 {kpi("Before costs", eur(gross_total['net']), f"{gross_total['sold_per_day']:.2f} MWh sold a day", GREY)}
 {kpi("Costs", eur(main_in['cost']), f"{main_in['cost'] / main_in['revenue']:.0%} of the revenue", RED)}
 {kpi("After costs", eur(main_in['net']), f"{eur(main_in['net_per_day'])} a day", GREEN)}
-{kpi("Days it doesn't trade", str(main_in['days_no_trade']), f"Loss days {main_after['loss_days']} &rarr; {main_in['loss_days']}", TEAL)}
+{kpi("Days it doesn't trade", str(main_in['days_no_trade']), f"loss days down from {main_after['loss_days']} to {main_in['loss_days']}", TEAL)}
 </div>
 {card(f"Fees and wear, {bt_span}, ensemble plan",
       "<table><tr><th>Costs</th><th>Plan</th><th class='n'>Costs</th><th class='n'>After costs</th>"
@@ -553,7 +553,7 @@ before: price taker, and no activation energy or its wear.</p>''')}
 }
 
 
-def render(title, tabs, link, banner=""):
+def render(title, tabs, link, foot=""):
     nav = "".join(f"<button data-tab='t{i}'{' class=active' if i == 0 else ''}>{k}</button>"
                   for i, k in enumerate(tabs))
     # a tab is the same for every forecast, or one block per forecast
@@ -570,69 +570,56 @@ def render(title, tabs, link, banner=""):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="{PLOTLY_JS}"></script>
 <style>
   html {{ background: #ffffff; }}
-  body {{ margin: 0; min-height: 100vh; color: {INK}; font: 15px/1.5 {FONT}; background: #ffffff; }}
-  header {{ padding: 8px 20px; border-bottom: 1px solid #ebe7e3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }}
-  header h1 {{ font-size: 17px; font-weight: 600; margin: 10px 8px 10px 0; }}
-  nav {{ display: flex; flex-wrap: wrap; gap: 2px; }}
-  nav button {{ font: 500 14.5px {FONT}; color: {GREY}; background: none; border: 0; padding: 7px 15px; border-radius: 99px; cursor: pointer; }}
+  body {{ margin: 0; min-height: 100vh; color: {INK}; font: 15px/1.55 {FONT}; background: #ffffff; }}
+  header {{ padding: 16px 24px 0; border-bottom: 1px solid {LINE}; display: flex; flex-wrap: wrap; align-items: flex-end;
+           gap: 6px 32px; }}
+  header h1 {{ font-size: 18px; font-weight: 600; margin: 0 0 11px; }}
+  nav {{ display: flex; flex-wrap: wrap; gap: 0 22px; }}
+  nav button {{ font: 15px {FONT}; color: {GREY}; background: none; border: 0; border-bottom: 2px solid transparent;
+               padding: 0 0 10px; margin-bottom: -1px; cursor: pointer; }}
   nav button:hover {{ color: {INK}; }}
-  nav button.active {{ color: #ffffff; background: {INK}; }}
-  header .links {{ margin-left: auto; font-size: 14px; display: flex; align-items: center; gap: 16px; }}
+  nav button.active {{ color: {INK}; border-bottom-color: {INK}; }}
+  header .links {{ margin-left: auto; font-size: 14px; display: flex; align-items: center; gap: 18px; padding-bottom: 11px; }}
   header .links a {{ color: {GREY}; text-decoration: none; }}
-  header .links svg {{ display: block; fill: {INK}; }}
-  .banner {{ background: #fdf6e8; border: 1px solid #f0dcb4; color: #44403c; font-size: 14px;
-            padding: 8px 16px; border-radius: 10px; max-width: 1248px; margin: 12px auto 0; }}
-  .find {{ border: 1px solid #ebe7e3; border-radius: 10px; padding: 8px 16px; max-width: 1248px; margin: 12px auto 0;
-          display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; font-size: 14px; }}
-  .find .tag {{ background: {GRID}; color: #57534e; border-radius: 99px; padding: 2px 10px; font-size: 12px; margin-right: 8px; }}
-  .find .bars {{ flex: 1 1 320px; max-width: 520px; }}
-  .find .b {{ display: grid; grid-template-columns: 130px 1fr 52px; align-items: center; gap: 8px; font-size: 13px; line-height: 1.45; }}
-  .find .b i {{ display: block; height: 8px; border-radius: 4px; }}
-  .find .b b {{ font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }}
-  .find .span {{ color: {GREY}; font-size: 12px; }}
-  @media (max-width: 1280px) {{ .find {{ margin-left: 16px; margin-right: 16px; }} }}
-  main {{ max-width: 1280px; margin: 0 auto; padding: 18px 16px 40px; }}
-  .models {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }}
-  .models span {{ color: {GREY}; font-size: 13px; margin-right: 4px; }}
-  .models button {{ font: 500 13px {FONT}; color: #57534e; background: #ffffff; border: 1px solid #e0dbd6;
-                   border-radius: 999px; padding: 5px 15px; cursor: pointer; }}
-  .models button:hover {{ color: {INK}; border-color: #a8a29e; }}
-  .models button.active {{ color: #ffffff; background: {INK}; border-color: {INK}; }}
+  header .links a:hover {{ color: {INK}; }}
+  header .links svg {{ display: block; fill: {GREY}; }}
+  main {{ max-width: 1240px; margin: 0 auto; padding: 22px 24px 32px; }}
+  .models {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 0 0 26px; font-size: 14px; }}
+  .models span {{ color: {GREY}; }}
+  .models button {{ font: 14px {FONT}; color: {GREY}; background: none; border: 0; padding: 0; cursor: pointer; }}
+  .models button:hover {{ color: {INK}; }}
+  .models button.active {{ color: {INK}; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }}
   .m {{ display: none; }}
   {show}
   section {{ display: none; }}
   section.active {{ display: block; }}
-  .card {{ background: #ffffff; border: 1px solid #ebe7e3; border-radius: 14px;
-          padding: 16px 20px; margin-bottom: 18px; min-width: 0; }}
-  .card-title {{ font-weight: 500; margin-bottom: 8px; }}
-  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; }}
-  .kpi {{ }}
-  .kpi-label {{ color: {GREY}; font-size: 13px; }}
-  .kpi-value {{ font-size: 30px; font-weight: 500; letter-spacing: -0.02em; margin: 2px 0; font-variant-numeric: tabular-nums; }}
-  .kpi-sub {{ color: {GREY}; font-size: 13px; }}
-  .grid2 {{ display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; }}
+  .card {{ margin: 0 0 36px; min-width: 0; }}
+  .card-title {{ font-size: 16px; font-weight: 600; margin: 0 0 8px; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 36px; margin: 0 0 36px; }}
+  .kpis .card {{ margin: 0; }}
+  .kpi-label {{ color: {GREY}; font-size: 14px; }}
+  .kpi-value {{ font-size: 28px; line-height: 1.25; font-variant-numeric: tabular-nums; }}
+  .kpi-sub {{ color: {GREY}; font-size: 13.5px; }}
+  .grid2 {{ display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0 44px; }}
   .grid2 > * {{ min-width: 0; }}
   .grid2.even {{ grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }}
-  .plain {{ }}
   .plain-day {{ color: {GREY}; font-size: 13px; }}
-  .plain-text {{ font-size: 20px; font-weight: 500; margin: 2px 0 6px; }}
-  .big {{ display: flex; gap: 40px; align-items: flex-end; flex-wrap: wrap; }}
-  .big span {{ display: block; color: {GREY}; font-size: 13.5px; }}
-  .big b {{ font-size: 40px; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }}
+  .plain-text {{ font-size: 20px; margin: 2px 0 6px; }}
+  .big {{ display: flex; gap: 12px 48px; align-items: flex-end; flex-wrap: wrap; }}
+  .big span {{ display: block; color: {GREY}; font-size: 14px; }}
+  .big b {{ font-size: 34px; font-weight: 400; font-variant-numeric: tabular-nums; line-height: 1.15; }}
   .big .strip {{ margin-left: auto; }}
-  .pill {{ display: inline-block; padding: 4px 12px; border-radius: 99px; font-size: 13px; margin: 0 0 12px; }}
-  .pill.red {{ background: #fee2e2; color: #991b1b; }}
+  .pill {{ font-size: 14px; margin: 0 0 16px; }}
+  .pill.red {{ color: #991b1b; }}
   .key {{ color: {GREY}; font-size: 12px; margin-top: 10px; display: flex; align-items: center; gap: 6px; }}
   .key .kd {{ width: 9px; height: 9px; border-radius: 50%; display: inline-block; }}
   .key .kb {{ width: 22px; height: 6px; border-radius: 3px; background: #e7e5e4; display: inline-block; margin-left: 8px; }}
   .key .kd + .kb, .key .kb + .kd {{ margin-left: 8px; }}
   .check {{ color: {GREY}; font-size: 14px; }}
-  .ticket .order {{ padding: 8px 0; border-bottom: 1px solid #ebe7e3; }}
+  .ticket .order {{ padding: 10px 0; border-bottom: 1px solid {LINE}; }}
   .ticket .sub {{ color: {GREY}; font-size: 13px; }}
   .rbar {{ position: relative; height: 24px; margin-top: 2px; }}
   .rbar .rr {{ position: absolute; top: 8px; height: 10px; border-radius: 5px; }}
@@ -643,14 +630,15 @@ def render(title, tabs, link, banner=""):
   .rbar .rz {{ position: absolute; top: 2px; bottom: 2px; border-left: 1px dashed {BEIGE}; }}
   @media (max-width: 900px) {{ .grid2, .grid2.even {{ grid-template-columns: 1fr; }} header .links {{ margin-left: 0; }} }}
   table {{ border-collapse: collapse; width: 100%; font-size: 14px; }}
-  th, td {{ text-align: left; padding: 7px 8px 7px 0; border-bottom: 1px solid #ebe7e3; }}
+  th, td {{ text-align: left; padding: 7px 8px 7px 0; border-bottom: 1px solid {LINE}; }}
   th {{ color: {GREY}; font-weight: 500; font-size: 13px; }}
   tr.sel td {{ font-weight: 600; }}
   .n {{ text-align: right; font-variant-numeric: tabular-nums; }}
   p {{ color: #44403c; }}
-  .note {{ color: {GREY}; font-size: 13px; max-width: 900px; }}
-  a {{ color: {AQUA}; }}
-  footer {{ color: {GREY}; font-size: 12px; text-align: center; padding-bottom: 24px; }}
+  .note {{ color: {GREY}; font-size: 13.5px; max-width: 80ch; }}
+  a {{ color: {AQUA}; text-underline-offset: 2px; }}
+  footer {{ max-width: 1240px; margin: 0 auto; padding: 0 24px 28px; color: {GREY}; font-size: 13px; }}
+  footer p {{ color: {GREY}; margin: 0 0 4px; max-width: 80ch; }}
   .stale {{ position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; background: #fef2f2; color: #991b1b;
            border-top: 1px solid #fecaca; font-size: 14px; padding: 10px 20px; text-align: center; }}
 </style>
@@ -658,9 +646,8 @@ def render(title, tabs, link, banner=""):
 <body data-model="ensemble">
 <header><h1>{title}</h1><nav>{nav}</nav>
 <span class="links"><a href="https://jacobazu.github.io/">jacobazu.github.io</a>{link}<a href="https://github.com/jacobazu/dk1-battery-trade" aria-label="GitHub">{GITHUB_ICON}</a></span></header>
-{banner}
 <main><div class="models"><span>Forecast</span>{picker}</div>{panes}</main>
-<footer>Updated {updated}</footer>
+<footer>{foot}<p>Updated {updated}</p></footer>
 <div id="stale" class="stale" data-built="{built}" hidden></div>
 <script>
 // banner when the page is more than 30 hours old
@@ -774,7 +761,7 @@ def days_strip(days, scored):
     n = len(keys)
     scale = [[s, SPLIT[keys[i]]] for i in range(n) for s in (i / n, (i + 1) / n)]
     fig = go.Figure(go.Heatmap(z=z, y=names, x=list(range(24)), text=txt, zmin=-0.5, zmax=n - 0.5, colorscale=scale,
-                               showscale=False, xgap=2, ygap=4, hovertemplate="%{x}:00 · %{text} MW<extra>%{y}</extra>"))
+                               showscale=False, xgap=2, ygap=4, hovertemplate="%{x}:00, %{text} MW<extra>%{y}</extra>"))
     for k in keys:   # legend
         fig.add_trace(go.Bar(x=[None], y=[None], name=k, marker_color=SPLIT[k], showlegend=True))
     fig.update_xaxes(tickvals=list(range(0, 24, 3)), ticktext=[f"{v:02d}:00" for v in range(0, 24, 3)])
@@ -980,18 +967,12 @@ if Path("bids/results/summary.csv").exists():
 
 
 def finding():
-    """what the split day earned in the backtest, for the top of the main page"""
+    """one line for the bottom of the main page: what the split day earned in the backtest"""
     split, one, da = (op[c].mean() for c in ["split day", "whole day", "day-ahead only"])
-    bars = "".join(f"<div class='b'><span>{name}</span><i style='width:{100 * v / max(split, one, da):.1f}%;background:{c}'></i>"
-                   f"<b>{eur(v)}</b></div>"
-                   for name, v, c in [("split over the day", split, GREEN), ("one market a day", one, TEAL),
-                                      ("day-ahead only", da, ACCENT)])
     tab = "Helping Energinet"
-    return (f"<div class='find'><div><span class='tag'>Backtest</span>Splitting the battery between day-ahead and "
-            f"Energinet's reserves earned {split / da:.1f} times day-ahead only.<br>"
-            f"<span class='span'>€ a day, {op_span}, {len(op)} days</span> "
-            f"<a href='backtest.html#tab-t{list(backtest_tabs).index(tab)}'>{tab}</a></div>"
-            f"<div class='bars'>{bars}</div></div>")
+    return (f"<p>Backtest, {op_span}: split between day-ahead and Energinet's reserves the battery earned "
+            f"{eur(split)} a day, in one market a day {eur(one)}, in day-ahead only {eur(da)} "
+            f"(<a href='backtest.html#tab-t{list(backtest_tabs).index(tab)}'>{tab}</a>).</p>")
 
 
 live_tabs = {k: v for k, v in [*[(k, v) for k, v in live_tabs.items() if k != "Method"],
@@ -1001,10 +982,10 @@ Path("docs").mkdir(exist_ok=True)
 Path("docs/index.html").write_text(
     render("DK1 battery trading", live_tabs, "<a href='backtest.html'>Backtest</a>", finding()), encoding="utf-8")
 Path("docs/backtest.html").write_text(
-    render("DK1 battery trading: backtest", backtest_tabs, "<a href='index.html'>&larr; Live</a>",
-           f"<div class='banner'>Backtest, {bt_span}. Each day was planned on a forecast made without that day's "
-           f"prices, but the forecasts were made afterwards. The live P&L is on the "
-           f"<a href='index.html'>main page</a>.</div>"), encoding="utf-8")
+    render("DK1 battery trading: backtest", backtest_tabs, "<a href='index.html'>Live page</a>",
+           f"<p>Backtest, {bt_span}. Each day was planned on a forecast made without that day's prices, but the "
+           f"forecasts were made afterwards. The live P&L is on the <a href='index.html'>main page</a>.</p>"),
+    encoding="utf-8")
 print(f"docs/index.html: {len(ens['lv'])} live days, P&L {eur(ens['pnl'].iloc[-1]) if len(ens['lv']) else '-'} "
       f"(ensemble), next plan {latest:%d %b %Y}")
 print(f"docs/backtest.html: {ens['n']} backtest days")
