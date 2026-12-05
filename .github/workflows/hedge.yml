@@ -1,0 +1,34 @@
+# delta, vega and hedge of the battery value, from results/value_paths.csv: on a change to hedge.py
+name: hedge
+
+on:
+  push:
+    branches: [main]
+    paths: ["value/hedge.py", ".github/workflows/hedge.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: value
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python value/hedge.py
+      - name: Save the results
+        run: |
+          git config user.name jacobazu
+          git config user.email jacobqazizada12@gmail.com
+          git add value/results
+          git diff --cached --quiet || git commit -m value
+          git pull --rebase && git push

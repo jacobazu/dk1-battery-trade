@@ -4,7 +4,7 @@ name: value
 on:
   push:
     branches: [main]
-    paths: ["value/*.py", "value/inputs/**", ".github/workflows/value.yml"]
+    paths: ["value/*.py", "!value/hedge.py", "value/inputs/**"]  # hedge.py alone: hedge.yml
   workflow_dispatch:
 
 permissions:
@@ -28,6 +28,7 @@ jobs:
       - run: python value/paths.py
       - run: python value/check.py
       - run: python value/value.py
+      - run: python value/hedge.py
       - name: Save the results
         run: |
           git config user.name jacobazu
