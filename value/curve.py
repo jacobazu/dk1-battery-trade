@@ -28,7 +28,7 @@ day = f["trade_date"].iloc[0]
 
 hist = history()
 loc = hist.index.tz_convert(TZ)
-h = pd.DataFrame({"p": hist.to_numpy(), "year": loc.year, "month": loc.month, "we": loc.dayofweek >= 5,
+h = pd.DataFrame({"p": hist.to_numpy(), "year": loc.year, "month": loc.month, "we": loc.day_of_week >= 5,
                   "hour": loc.hour})
 print(f"history: {len(h)} hours, {loc[0]:%Y-%m-%d} to {loc[-1]:%Y-%m-%d}")
 
@@ -64,7 +64,7 @@ s["mu"] = s.groupby(["year", "month"])["p"].transform("mean")
 t = s.groupby(["month", "we", "hour"])[["p", "mu"]].sum()
 shape = t["p"] / t["mu"]
 
-c = pd.DataFrame({"month": idx.month, "we": idx.dayofweek >= 5, "hour": idx.hour}, index=idx)
+c = pd.DataFrame({"month": idx.month, "we": idx.day_of_week >= 5, "hour": idx.hour}, index=idx)
 c["shape"] = shape.reindex(pd.MultiIndex.from_frame(c[["month", "we", "hour"]])).to_numpy()
 assert c["shape"].notna().all()
 c["price"] = price.reindex(c["month"]).to_numpy() * c["shape"] / c.groupby("month")["shape"].transform("mean")

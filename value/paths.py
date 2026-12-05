@@ -24,18 +24,18 @@ def shares(w):
 def draw(pool_dates, dates, n, rng):
     """for each path and date, the row of the pool day it takes: whole weeks from the same time of year"""
     pos = pd.Series(np.arange(len(pool_dates)), index=pool_dates)
-    mondays = [d for d in pool_dates[pool_dates.dayofweek == 0]
+    mondays = [d for d in pool_dates[pool_dates.day_of_week == 0]
                if all(d + pd.Timedelta(days=k) in pos.index for k in range(7))]
     mondays = pd.DatetimeIndex(mondays)
-    doy = mondays.dayofyear.to_numpy()
-    week = dates - pd.to_timedelta(dates.dayofweek, unit="D")
+    doy = mondays.day_of_year.to_numpy()
+    week = dates - pd.to_timedelta(dates.day_of_week, unit="D")
     out = np.empty((n, len(dates)), dtype=np.int64)
     for ws in week.unique():
-        gap = np.abs(doy - ws.dayofyear)
+        gap = np.abs(doy - ws.day_of_year)
         near = mondays[np.minimum(gap, 365 - gap) <= WINDOW]
         pick = near[rng.integers(len(near), size=n)]
         for c in np.flatnonzero(week == ws):
-            out[:, c] = pos.reindex(pick + pd.Timedelta(days=int(dates[c].dayofweek))).to_numpy()
+            out[:, c] = pos.reindex(pick + pd.Timedelta(days=int(dates[c].day_of_week))).to_numpy()
     return out
 
 
