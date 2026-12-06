@@ -89,6 +89,28 @@ Backtest, 327 days from 18 Nov 2025 to 10 Oct 2026, scored per quarter-hour, €
 - A hydro producer can keep water for the next day, so its curves can slope.
 - Left out: a value for charge left at midnight, Nord Pool's block and linked orders, intraday.
 
+## What the battery is worth in 2027
+
+I valued the same battery for 2027 from the DK1 forward prices of 3 Dec 2026
+([page](https://jacobazu.github.io/dk1-battery-trade/value.html), [code](value/)). 500 price paths: each month moves
+around its forward, and each day is a real day from the two years before. The gaps between hours grow 0.65 as fast as
+the price level, measured on DK1 since 2015. € a day after fees and wear:
+
+| | € a day |
+|---|---|
+| On the forward curve | 236 |
+| On the paths, prices known each day | 236 |
+| Spreads keep growing, about 24% every two years | 293 |
+| Plus reserves, on the days they paid most the day before | 491 |
+
+- Reacting to prices adds almost nothing over the forward curve. The battery is empty at midnight, so each day stands
+  alone.
+- Selling month and quarter forwards removes 53% of the variance of day-ahead income. With reserves, only 9%.
+- In 6 of 8 years from 2019 to 2026 the real spread and profit fell inside the paths' 5-95% range if spreads keep
+  growing, and in 5 of 8 if not. The misses are 2020 and the 2021-22 gas crisis.
+- Reserves assume their prices stay as in Dec 2025 to Nov 2026. At half those prices the value is 279 € a day. Below
+  30% it is day-ahead only. Each MWh delivered on a reserve day takes about 32 € a day off.
+
 ## Where the costs come from
 
 - Nord Pool fee: 0.055 €/MWh bought or sold ([fee schedule 2026](https://www.nordpoolgroup.com/4a7ad8/globalassets/trading-and-services/nord-pool-fee-schedule-2026-nordic-and-baltic-market.pdf)). The yearly fee is left out.
