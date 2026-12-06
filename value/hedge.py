@@ -1,5 +1,6 @@
-"""Delta, vega and the static hedge for the 2027 value, from results/value_paths.csv. No new solving: a 1% rise in a
-month's prices adds 1% of price times sale at the best plan (envelope theorem). Writes results/greeks.csv, hedge.csv
+"""Delta, vega and the static hedge for the 2027 value, from results/value_paths.csv. No new solving (envelope
+theorem): 1 €/MWh more on a month's forward lifts its level by 1 and its gaps by b / level, so the profit gains the
+net sale plus b x (price - level) times sale, over the level. Writes results/greeks.csv, hedge.csv
 and hedge_sizes.csv."""
 from pathlib import Path
 
@@ -27,7 +28,10 @@ fm = pd.read_csv(OUT / "forward_months.csv").set_index("month")
 F, hours = fm["price"], fm["hours"]
 
 g = pd.DataFrame({"month": M, "forward": F.to_numpy(), "hours": hours.to_numpy()})
-g["delta_mwh"] = [v[f"gross_{m}"].mean() / F[m] for m in M]  # € per 1 €/MWh on the month's forward
+b = pd.read_csv(OUT / "spread_model.csv")["b"].iloc[0]
+lvl = {m: v[f"price_{m}"] for m in M}
+# € per 1 €/MWh on the month's forward
+g["delta_mwh"] = [(v[f"net_{m}"] + b * (v[f"gross_{m}"] - lvl[m] * v[f"net_{m}"]) / lvl[m]).mean() for m in M]
 g["delta_mw"] = g["delta_mwh"] / g["hours"]                     # the same as base MW
 g["vega_10pct"] = [0.10 * v[f"swing_{m}"].mean() for m in M]    # € if the swings around each day's mean grow 10%
 g.round(3).to_csv(OUT / "greeks.csv", index=False)

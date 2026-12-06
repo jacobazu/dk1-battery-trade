@@ -15,7 +15,7 @@ C = costs()
 
 def one(day):
     x = battery_schedule(day, costs=C)
-    return float(day @ x) - cost_of(x, C), float(day @ x), float((day - day.mean()) @ x)
+    return float(day @ x) - cost_of(x, C), float(day @ x), float((day - day.mean()) @ x), float(x.sum())
 
 
 def block(b):
@@ -24,9 +24,9 @@ def block(b):
 
 def solve(p):
     """p: (..., 24) prices. Per day: profit after fee and wear, price times sale, and (price minus the day's mean)
-    times sale. The last two give delta and vega: what the profit gains if prices, or their swings, grow 1%."""
+    times sale, and the net sale. They give delta and vega: what the profit gains if prices, or their swings, grow."""
     flat = p.reshape(-1, 24)
     chunks = np.array_split(flat, max(1, len(flat) // 1000))
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         out = np.array([r for part in ex.map(block, chunks) for r in part])
-    return [out[:, k].reshape(p.shape[:-1]) for k in range(3)]
+    return [out[:, k].reshape(p.shape[:-1]) for k in range(4)]

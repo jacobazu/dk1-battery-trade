@@ -23,7 +23,7 @@ def main():
     intr = solve(c.to_numpy())[0]
 
     p, dates = paths_2027(n=N)
-    prof, gross, swing = solve(p)
+    prof, gross, swing, net = solve(p)
     month = dates.month.to_numpy()
     disc = (1 + RATE) ** -((dates - VALUED).days.to_numpy() / 365)
 
@@ -51,13 +51,14 @@ def main():
     by["total"], by["p5"], by["p95"] = mon.mean(axis=0), np.quantile(mon, 0.05, axis=0), np.quantile(mon, 0.95, axis=0)
     by.round(1).to_csv(OUT / "value_months.csv", index=False)
 
-    # per path and month, for the hedge: income, price times sale, swings times sale, average price
+    # per path and month, for the hedge: income, price times sale, swings times sale, net sale, average price
     cols = {"path": np.arange(N), "year": year}
     for m in range(1, 13):
         sel = month == m
         cols[f"income_{m}"] = prof[:, sel].sum(axis=1)
         cols[f"gross_{m}"] = gross[:, sel].sum(axis=1)
         cols[f"swing_{m}"] = swing[:, sel].sum(axis=1)
+        cols[f"net_{m}"] = net[:, sel].sum(axis=1)
         cols[f"price_{m}"] = p[:, sel, :].mean(axis=(1, 2))
     pd.DataFrame(cols).round(2).to_csv(OUT / "value_paths.csv", index=False)
 

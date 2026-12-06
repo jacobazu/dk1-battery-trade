@@ -1,5 +1,6 @@
-"""Price paths for 2027, rules in RULES.md: whole weeks from the two years before, as shares of their month's average,
-at a month level that moves around the forward price. Writes results/level_model.csv, paths_months.csv and
+"""Price paths for 2027, rules in RULES.md: whole weeks from the two years before, as gaps to their month's average,
+at a month level that moves around the forward price. The gaps grow with the level to the power b, times a yearly
+spread factor (second attempt, 6 Dec 2026). Writes results/level_model.csv, spread_model.csv, paths_months.csv and
 paths_year.csv."""
 from pathlib import Path
 
@@ -39,6 +40,39 @@ def draw(pool_dates, dates, n, rng):
     return out
 
 
+def month_avg(w):
+    """each day's calendar month average price"""
+    return w.mean(axis=1).groupby(w.index.to_period("M")).transform("mean")
+
+
+def spread_model(w):
+    """b: slope of the log change in a month's daily spread on the log change in its price, same month two years
+    before. sd: of the yearly averages of what is left, by the later month's year"""
+    d = pd.DataFrame({"lvl": w.mean(axis=1), "spr": w.max(axis=1) - w.min(axis=1)})
+    mon = d.groupby(d.index.to_period("M")).mean()
+    old = mon.copy()
+    old.index = old.index + 24
+    j = mon.join(old, rsuffix="_old", how="inner")
+    x, y = np.log(j["lvl"] / j["lvl_old"]), np.log(j["spr"] / j["spr_old"])
+    b, c = np.polyfit(x, y, 1)
+    left = y - (c + b * x)
+    yearly = left.groupby(left.index.year).mean()
+    return b, yearly.std(ddof=1), len(j), j.index
+
+
+def resize(r, m, level, b, factor):
+    """hour = level + (old price - old month average) x (level / old month average)^b x the path's spread factor"""
+    return level[..., None] + (r - m[..., None]) * ((level / m) ** b * factor[:, None])[..., None]
+
+
+def shift_to_target(p, months, target):
+    """each month's average over all paths moved to its target price"""
+    for m in np.unique(months):
+        sel = months == m
+        p[:, sel, :] += target[m] - p[:, sel, :].mean()
+    return p
+
+
 def to_target(p, months, target):
     """each month's average over all paths set to its target price"""
     for m in np.unique(months):
@@ -76,12 +110,16 @@ def paths_2027(n=N, seed=2):
     w = days(history())
     phi, e, _ = level_model(w)
     fm = pd.read_csv(OUT / "forward_months.csv").set_index("month")["price"]
+    b, sd = spread_model(w)[:2]
     dates = pd.date_range("2027-01-01", "2027-12-31", freq="D")
-    r = shares(w[(w.index >= POOL[0]) & (w.index < POOL[1])])
+    pool = (w.index >= POOL[0]) & (w.index < POOL[1])
+    r, m = w[pool], month_avg(w)[pool]
     idx = draw(r.index, dates, n, rng)
     month = dates.month.to_numpy()
     level = fm.reindex(month).to_numpy()[None, :] * levels(phi, e, n, 12, rng)[:, month - 1]
-    return to_target(r.to_numpy()[idx] * level[:, :, None], month, fm), dates
+    factor = np.exp(rng.normal(0, sd, n) - sd ** 2 / 2)
+    p = resize(r.to_numpy()[idx], m.to_numpy()[idx], level, b, factor)
+    return shift_to_target(p, month, fm), dates
 
 
 if __name__ == "__main__":
@@ -90,6 +128,10 @@ if __name__ == "__main__":
     pd.DataFrame([{"phi": phi, "sd": e.std(ddof=1), "from": str(mons[0]), "to": str(mons[-1]), "months": len(mons)}]
                  ).round(4).to_csv(OUT / "level_model.csv", index=False)
     print(f"month level: phi {phi:.3f}, residual sd {e.std(ddof=1):.3f}, {mons[0]} to {mons[-1]}")
+    b, sd, k, pairs = spread_model(w)
+    pd.DataFrame([{"b": b, "spread_factor_sd": sd, "pairs": k, "from": str(pairs[0]), "to": str(pairs[-1])}]
+                 ).round(4).to_csv(OUT / "spread_model.csv", index=False)
+    print(f"spread: b {b:.3f}, yearly factor sd {sd:.3f}, {k} month pairs {pairs[0]} to {pairs[-1]}")
 
     p, dates = paths_2027()
     fm = pd.read_csv(OUT / "forward_months.csv").set_index("month")["price"]
