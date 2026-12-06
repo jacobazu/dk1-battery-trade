@@ -4,7 +4,7 @@ name: value
 on:
   push:
     branches: [main]
-    paths: ["value/*.py", "!value/hedge.py", "value/inputs/**"]  # hedge.py alone: hedge.yml
+    paths: ["value/*.py", "!value/hedge.py", "!value/years.py", "value/inputs/**"]  # hedge.py: hedge.yml, years.py: years.yml
   workflow_dispatch:
 
 permissions:
