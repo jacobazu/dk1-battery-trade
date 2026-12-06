@@ -6,3 +6,10 @@ months and quarters,Q2 2027,0.054
 months and quarters,Q3 2027,0.051
 months and quarters,Q4 2027,0.029
 year only,2027,0.044
+"months and quarters, with reserves",Jan 2027,0.006
+"months and quarters, with reserves",Feb 2027,0.017
+"months and quarters, with reserves",Mar 2027,-0.014
+"months and quarters, with reserves",Q2 2027,-0.005
+"months and quarters, with reserves",Q3 2027,0.02
+"months and quarters, with reserves",Q4 2027,-0.001
+"year only, with reserves",2027,0.005
