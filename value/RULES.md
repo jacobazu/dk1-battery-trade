@@ -83,3 +83,10 @@ The first attempt above failed the check on all three measures. This is a second
 - Reserve prices: the 2027 value with reserves is also worked out with every reserve price times 0, 0.1 ... 1.2, and
   with each market's change from December 2024 - November 2025 to December 2025 - November 2026 applied once more.
   Same paths and the same pick of market the day before.
+
+## Changed 7 December 2026: energy on reserve days
+
+DK1's public activation data ends in 2024 for aFRR and March 2025 for mFRR, and there is none for FCR. So the value
+with reserves is also worked out with 0, 0.5, 1, 1.5, 2 and 3 MWh delivered on each reserve day. Each MWh costs wear
+(`costs.py`) and the 10% round-trip loss bought back at the day's average price. What the energy is paid is left out.
+The cost also counts in the pick of market the day before.

@@ -2,7 +2,8 @@
 With drift: the same paths with gaps that grow with time. With reserves: each day the market that paid most the day
 before, day-ahead or 1 MW in FCR, aFRR up or mFRR up (7 Dec 2026). Writes results/value.csv, value_months.csv,
 value_paths.csv and value_markets.csv. Reserve prices scaled, and each market's change over the last year once more:
-value_reserve_prices.csv (7 Dec 2026)."""
+value_reserve_prices.csv (7 Dec 2026). Energy delivered on reserve days, with wear and the 10% loss bought back at
+the day's average price: value_reserve_costs.csv."""
 import sys
 from pathlib import Path
 
@@ -12,6 +13,8 @@ import pandas as pd
 from paths import paths_2027
 from prices import days
 from solve import solve
+from battery import SETUP  # noqa: E402  (parent folder, added by solve)
+from costs import WEAR  # noqa: E402
 
 HERE = Path(__file__).parent
 OUT = HERE / "results"
@@ -48,7 +51,7 @@ def reserve_prices():
     return r.loc[(r.index >= LAST[0]) & (r.index < LAST[1]), RESERVES]
 
 
-def with_reserves(da, pool_days, scale=1.0):
+def with_reserves(da, pool_days, scale=1.0, cost=0.0):
     """per path day: income from the market that paid most the day before (day-ahead on 1 Jan), and which"""
     r = reserve_prices()
     d = pd.DatetimeIndex(pool_days.ravel())
@@ -56,7 +59,7 @@ def with_reserves(da, pool_days, scale=1.0):
     d = d.where(d >= LAST[0], d + pd.Timedelta(days=7))
     res = r.reindex(d).to_numpy().reshape(pool_days.shape + (len(RESERVES),))
     assert not np.isnan(res).any()
-    opt = np.concatenate([da[..., None], res * scale], axis=2)        # paths x days x markets
+    opt = np.concatenate([da[..., None], res * scale - np.asarray(cost)[..., None]], axis=2)        # paths x days x markets
     pick = np.zeros(da.shape, dtype=int)
     pick[:, 1:] = opt[:, :-1].argmax(axis=2)
     return np.take_along_axis(opt, pick[..., None], axis=2)[..., 0], pick
@@ -120,6 +123,14 @@ def main():
         out.append({"reserve_prices": name, "per_day": x.sum(axis=1).mean() / 365,
                     "year_p5": np.quantile(x.sum(axis=1), 0.05), "reserve_days": (pk > 0).mean()})
     pd.DataFrame(out).round(3).to_csv(OUT / "value_reserve_prices.csv", index=False)
+
+    # MWh delivered on each reserve day: wear on it, and the loss bought back at the day's average price
+    per_mwh = WEAR + (1 / SETUP["eff_rt"] - 1) * p.mean(axis=2)
+    out = []
+    for mwh in [0, 0.5, 1, 1.5, 2, 3]:
+        x, pk = with_reserves(share * prof, pool_days, cost=mwh * per_mwh)
+        out.append({"mwh_a_day": mwh, "per_day": x.sum(axis=1).mean() / 365, "reserve_days": (pk > 0).mean()})
+    pd.DataFrame(out).round(3).to_csv(OUT / "value_reserve_costs.csv", index=False)
 
     # per path and month, for the hedge: income, price times sale, swings times sale, net sale, average price
     cols = {"path": np.arange(N), "year": year, "year_with_reserves": ymix}

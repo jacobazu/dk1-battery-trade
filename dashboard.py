@@ -1040,6 +1040,7 @@ def value_tabs():
     mix = v.loc[[i for i in v.index if i.startswith("with reserves")][0]]
     mk = pd.read_csv(r / "value_markets.csv")
     rp = pd.read_csv(r / "value_reserve_prices.csv")
+    rc = pd.read_csv(r / "value_reserve_costs.csv")
     trend_k = 1 + mk["last_year_change"].iloc[1:].to_numpy()
     code = "https://github.com/jacobazu/dk1-battery-trade/tree/main/value"
 
@@ -1086,6 +1087,16 @@ def value_tabs():
                             marker=dict(color=ACCENT, size=11, symbol="diamond"),
                             hovertemplate="%{y:,.0f} € a day<extra></extra>"))
     f6.update_xaxes(ticksuffix="%")
+
+    # value with reserves if each reserve day delivers some MWh
+    f7 = go.Figure(go.Scatter(x=rc["mwh_a_day"], y=rc["per_day"], mode="lines+markers", line=dict(color=INK, width=2),
+                              marker=dict(size=8), showlegend=False, customdata=100 * rc["reserve_days"],
+                              hovertemplate="%{y:,.0f} € a day, %{customdata:.0f}% of days in reserves<extra></extra>"))
+    f7.add_hline(y=v.loc[share, "per_day"], line=dict(color=ACCENT, width=2, dash="dot"))
+    f7.add_annotation(x=0, y=v.loc[share, "per_day"], xanchor="left", yanchor="bottom", showarrow=False,
+                      text="day-ahead only", font=dict(color=ACCENT, size=12))
+    f7.update_xaxes(ticksuffix=" MWh")
+    f7.update_yaxes(ticksuffix=" €", rangemode="tozero")
     f6.update_yaxes(ticksuffix=" €", rangemode="tozero")
 
     value_tab = f"""
@@ -1104,9 +1115,10 @@ def value_tabs():
 {card("If reserve prices are a share of Dec 2025 to Nov 2026", style(f6, 300, hover="closest"))}
 </div>
 <div class='grid2 even'>
+{card("If reserve days deliver energy: MWh a day, with wear and the 10% loss", style(f7, 300, hover="closest"))}
 {card("Reserves rest on an assumption", "<p>2027 reserve prices look like Dec 2025 to Nov 2026. Each day the battery "
-      "takes the market that paid most the day before. It is paid the clearing price; activation energy and wear "
-      "while holding reserves are left out. Over the last year aFRR up fell "
+      "takes the market that paid most the day before. It is paid the clearing price. How much energy a reserve day "
+      "delivers is not in the public data, so it is shown on a scale; what that energy is paid is left out. Over the last year aFRR up fell "
       f"{1 - trend_k[1]:.0%}, FCR changed {trend_k[0] - 1:+.0%} and mFRR up {trend_k[2] - 1:+.0%}.</p>"
       f"<p>Day-ahead days count at {share.split()[2]} of perfect foresight, what the battery's own plan reaches "
       "in the backtest.</p>")}
@@ -1213,7 +1225,7 @@ Path("docs/backtest.html").write_text(
 print(f"docs/index.html: {len(ens['lv'])} live days, P&L {eur(ens['pnl'].iloc[-1]) if len(ens['lv']) else '-'} "
       f"(ensemble), next plan {latest:%d %b %Y}")
 print(f"docs/backtest.html: {ens['n']} backtest days")
-if Path("value/results/value_reserve_prices.csv").exists():
+if Path("value/results/value_reserve_costs.csv").exists():
     Path("docs/value.html").write_text(
         render("DK1 battery: what is it worth in 2027?", value_tabs(),
                "<a href='index.html'>Live page</a><a href='backtest.html'>Backtest</a>",
