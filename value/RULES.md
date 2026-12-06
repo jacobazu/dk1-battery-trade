@@ -55,3 +55,22 @@ The first attempt above failed the check on all three measures. This is a second
 - The 2027 value and the hedge use the second attempt. The page names the assumption: the gaps between hours grow b as
   fast as the price level, the same in every year, plus a yearly spread factor; in the 2021-22 gas crisis they grew
   fully with the level.
+
+## Changed 7 December 2026: drift, eight years, reserves
+
+- With drift: as the second attempt, but the gaps between hours also grow with time at the same price level, by
+  exp(c / 2) a year from the middle of the pool to each day. c is the constant in the fit for b: the log change in
+  spread over two years when the level stays the same. The 2027 value is shown with and without it.
+- Hours below zero stay as in the second attempt. Most of the 2027 hours below zero come from the month levels, which
+  spread wide by the end of the year. To show it, the paths are also made with every month at its forward price.
+- Eight years: the check above is also run for each 12 months from December 2018 to November 2026, the two years
+  before as the pool, b, c and the spread factor from earlier months only, 100 paths, seed 1, for the second attempt
+  and with drift. For each measure the page counts the years where the real value lies between the 5% and 95% points
+  (about 7 of 8 if the paths are right) and between the 25% and 75% points (about 4 of 8).
+- Reserves: each day of a path the battery either trades day-ahead, at the share of perfect foresight above, or sells
+  1 MW of FCR, aFRR up or mFRR up, whichever paid most the day before (as in `reserves.py`; day-ahead on 1 January).
+  A day's reserve prices are those of its pool day, or of the same weekday a year later, so all from December 2025 to
+  November 2026. aFRR from 4 July 2025 to 16 January 2026 as on 26 November (`afrr_fix.py`). The page names the
+  assumption: 2027 reserve prices look like those 12 months, the battery is paid the clearing price, and activation
+  energy and wear while holding reserves are left out.
+- The hedge is also worked out for the income with reserves.

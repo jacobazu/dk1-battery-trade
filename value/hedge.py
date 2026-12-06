@@ -36,16 +36,19 @@ g["delta_mw"] = g["delta_mwh"] / g["hours"]                     # the same as ba
 g["vega_10pct"] = [0.10 * v[f"swing_{m}"].mean() for m in M]    # € if the swings around each day's mean grow 10%
 g.round(3).to_csv(OUT / "greeks.csv", index=False)
 
-y = v["year"].to_numpy()
 pay = (F.to_numpy() - v[[f"price_{m}" for m in M]].to_numpy()) * hours.to_numpy()  # selling 1 MW base, per month
-rows, sizes = [{"hedge": "none", **stats(y), "variance_cut": 0.0}], []
-for name, contracts in SETS.items():
-    f = np.stack([pay[:, [m - 1 for m in ms]].sum(axis=1) for ms in contracts.values()], axis=1)
-    fc, yc = f - f.mean(axis=0), y - y.mean()
-    sold = -np.linalg.solve(fc.T @ fc, fc.T @ yc)  # minimum variance, MW sold of each
-    hy = y + f @ sold
-    rows.append({"hedge": name, **stats(hy), "variance_cut": 1 - hy.var() / y.var()})
-    sizes += [{"hedge": name, "contract": c, "mw_sold": s} for c, s in zip(contracts, sold)]
+rows, sizes = [], []
+# day-ahead only, and with reserves (7 Dec 2026)
+for income, tag in [("year", ""), ("year_with_reserves", ", with reserves")][:1 + ("year_with_reserves" in v)]:
+    y = v[income].to_numpy()
+    rows.append({"hedge": "none" + tag, **stats(y), "variance_cut": 0.0})
+    for name, contracts in SETS.items():
+        f = np.stack([pay[:, [m - 1 for m in ms]].sum(axis=1) for ms in contracts.values()], axis=1)
+        fc, yc = f - f.mean(axis=0), y - y.mean()
+        sold = -np.linalg.solve(fc.T @ fc, fc.T @ yc)  # minimum variance, MW sold of each
+        hy = y + f @ sold
+        rows.append({"hedge": name + tag, **stats(hy), "variance_cut": 1 - hy.var() / y.var()})
+        sizes += [{"hedge": name + tag, "contract": c, "mw_sold": s} for c, s in zip(contracts, sold)]
 h = pd.DataFrame(rows)
 h.round(3).to_csv(OUT / "hedge.csv", index=False)
 pd.DataFrame(sizes).round(3).to_csv(OUT / "hedge_sizes.csv", index=False)
