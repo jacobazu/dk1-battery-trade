@@ -1,4 +1,4 @@
-"""Battery dashboard: docs/index.html (live) and docs/backtest.html. Runs daily."""
+"""Battery dashboard: docs/index.html (live), docs/backtest.html and docs/value.html. Runs daily."""
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
@@ -687,6 +687,7 @@ let saved = null;
 try {{ saved = localStorage.getItem("battery-model"); }} catch (e) {{}}
 if (saved && document.querySelector(`.models button[data-model="${{saved}}"]`)) pick(saved);
 hashTab();
+resize();
 </script>
 </body>
 </html>
@@ -975,20 +976,160 @@ def finding():
             f"(<a href='backtest.html#tab-t{list(backtest_tabs).index(tab)}'>{tab}</a>).</p>")
 
 
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def value_tabs():
+    """value.html: what a 1 MW / 2 MWh battery is worth in 2027 from the forward prices of one day (value/)"""
+    r = Path("value/results")
+    v = pd.read_csv(r / "value.csv").set_index("value")
+    fm, pm = pd.read_csv(r / "forward_months.csv"), pd.read_csv(r / "paths_months.csv")
+    vm, g = pd.read_csv(r / "value_months.csv"), pd.read_csv(r / "greeks.csv")
+    hd, hs = pd.read_csv(r / "hedge.csv").set_index("hedge"), pd.read_csv(r / "hedge_sizes.csv")
+    sp = pd.read_csv(r / "spread_model.csv").iloc[0]
+    vp = pd.read_csv(r / "value_paths.csv")
+    day = pd.Timestamp(fm["trade_date"].iloc[0])
+    tot, intr = v.loc["total"], v.loc["intrinsic"]
+    share = [i for i in v.index if i.startswith("total at")][0]
+    code = "https://github.com/jacobazu/dk1-battery-trade/tree/main/value"
+
+    # forward per month and where the paths' month averages land
+    f1 = go.Figure()
+    f1.add_trace(go.Bar(x=MONTHS, y=pm["p95"] - pm["p5"], base=pm["p5"], marker_color=LINE, name="Paths, 5% to 95%",
+                        customdata=pm["p95"], hovertemplate="%{base:.0f} to %{customdata:.0f} €/MWh<extra></extra>"))
+    f1.add_trace(go.Scatter(x=MONTHS, y=fm["price"], mode="lines+markers", line=dict(color=ACCENT, width=2),
+                            marker=dict(size=8), name="Forward", hovertemplate="%{y:.1f} €/MWh<extra></extra>"))
+    f1.update_yaxes(ticksuffix=" €")
+
+    # value per month: on the forward curve, and over the paths
+    f2 = go.Figure()
+    f2.add_trace(go.Bar(x=MONTHS, y=vm["intrinsic"], marker_color=BEIGE, name="On the forward curve",
+                        hovertemplate="%{y:,.0f} €<extra></extra>"))
+    f2.add_trace(go.Bar(x=MONTHS, y=vm["total"], marker_color=ACCENT, name="Over the paths, 5% to 95%",
+                        error_y=dict(type="data", symmetric=False, array=vm["p95"] - vm["total"],
+                                     arrayminus=vm["total"] - vm["p5"], color=GREY, thickness=1, width=3),
+                        hovertemplate="%{y:,.0f} €<extra></extra>"))
+    f2.update_layout(bargap=0.3, bargroupgap=0.08)
+    f2.update_yaxes(ticksuffix=" €")
+
+    value_tab = f"""
+<div class='kpis'>
+{kpi("2027, each day's prices known", f"{tot['per_day']:,.0f} € a day", f"{tot['year']:,.0f} € over the year", ACCENT)}
+{kpi("Seen on the forward curve", f"{intr['per_day']:,.0f} € a day", f"{intr['year']:,.0f} € over the year", INK)}
+{kpi("Added by reacting to prices", f"{v.loc['extrinsic', 'per_day']:,.0f} € a day", "each day's prices known minus the forward curve", GREY)}
+{kpi("1 year in 20 below", f"{tot['year_p5']:,.0f} €", f"and 1 in 20 above {tot['year_p95']:,.0f} €", GREY)}
+</div>
+<div class='grid2 even'>
+{card(f"Forward price per month, {day:%d %b %Y}", style(f1, 300))}
+{card("Value per month, after fees and wear", style(f2, 300))}
+</div>
+<p class='note'>The battery's own plan reaches {share.split()[2]} of perfect foresight in the backtest:
+{v.loc[share, 'per_day']:,.0f} € a day.</p>"""
+
+    # hedge: income over the year with and without the forwards sold
+    F, hrs = fm["price"].to_numpy(), fm["hours"].to_numpy()
+    y = vp["year"].to_numpy()
+    pay = (F - vp[[f"price_{m}" for m in range(1, 13)]].to_numpy()) * hrs
+    mq = {"Jan 2027": [1], "Feb 2027": [2], "Mar 2027": [3], "Q2 2027": [4, 5, 6], "Q3 2027": [7, 8, 9],
+          "Q4 2027": [10, 11, 12]}
+    sold = hs[hs["hedge"] == "months and quarters"].set_index("contract")["mw_sold"]
+    hedged = y + sum(sold[c] * pay[:, [m - 1 for m in ms]].sum(axis=1) for c, ms in mq.items())
+    bins = dict(start=min(y.min(), hedged.min()) // 10000 * 10000, size=10000)
+    f3 = go.Figure()
+    f3.add_trace(go.Histogram(x=y, xbins=bins, marker_color=BEIGE, name="No hedge",
+                              hovertemplate="%{y} paths<extra></extra>"))
+    f3.add_trace(go.Histogram(x=hedged, xbins=bins, marker_color=ACCENT, opacity=0.75, name="Forwards sold",
+                              hovertemplate="%{y} paths<extra></extra>"))
+    f3.update_layout(barmode="overlay")
+    f3.update_xaxes(ticksuffix=" €")
+
+    f4 = go.Figure(go.Bar(x=sold.index, y=sold.to_numpy(), marker_color=ACCENT, showlegend=False,
+                          text=[f"{x:.3f}" for x in sold], textposition="outside", cliponaxis=False,
+                          hovertemplate="%{y:.3f} MW<extra></extra>"))
+    f4.update_yaxes(ticksuffix=" MW")
+
+    no, mqh, yo = hd.loc["none"], hd.loc["months and quarters"], hd.loc["year only"]
+    year_mw = hs[hs["hedge"] == "year only"]["mw_sold"].iloc[0]
+    hedge_tab = f"""
+<div class='kpis'>
+{kpi("Income variance removed", f"{mqh['variance_cut']:.0%}", f"months and quarters sold; year only {yo['variance_cut']:.0%}", ACCENT)}
+{kpi("Bad year, no hedge", f"{no['bad_case']:,.0f} €", "below the mean, 1 year in 20", GREY)}
+{kpi("Bad year, hedged", f"{mqh['bad_case']:,.0f} €", "below the mean, 1 year in 20", INK)}
+{kpi("All 2027 forwards up 1 €/MWh", f"{g['delta_mwh'].sum():+,.0f} €", "change in value", GREY)}
+</div>
+<div class='grid2'>
+{card(f"Income in 2027, {len(y)} paths", style(f3, 320))}
+{card("MW sold of each forward", style(f4, 320, hover="closest")
+      + f"<p class='note'>Or the year contract only: {year_mw:.3f} MW.</p>")}
+</div>"""
+
+    # check: both attempts against the last 12 months
+    ck = pd.concat([pd.read_csv(r / f).assign(attempt=name)
+                    for name, f in [("First attempt", "check.csv"), ("Second attempt", "check2.csv")]])
+    strips = ""
+    for meas in dict.fromkeys(ck["measure"]):
+        part = ck[ck["measure"] == meas]
+        pct = "below zero" in meas
+        k = 100 if pct else 1
+        fmt = (lambda x: f"{100 * x:.1f}%") if pct else (lambda x: f"{x:,.0f}")
+        f = go.Figure()
+        for _, row in part.iterrows():
+            col = GREEN if str(row["passed"]).lower() == "true" else RED
+            f.add_trace(go.Scatter(x=[k * row["p5"], k * row["p95"]], y=[row["attempt"]] * 2, mode="lines",
+                                   line=dict(color=col, width=10), showlegend=False,
+                                   hovertemplate=f"paths 5% to 95%: {fmt(row['p5'])} to {fmt(row['p95'])}<extra></extra>"))
+            f.add_trace(go.Scatter(x=[k * row["p50"]], y=[row["attempt"]], mode="markers", showlegend=False,
+                                   marker=dict(color="#ffffff", size=9, line=dict(color=col, width=2)),
+                                   hovertemplate=f"paths, median {fmt(row['p50'])}<extra></extra>"))
+        real = part["real"].iloc[0]
+        f.add_vline(x=k * real, line=dict(color=INK, width=2))
+        f.add_annotation(x=k * real, y=1.0, yref="paper", yanchor="bottom", text=f"real {fmt(real)}",
+                         showarrow=False, font=dict(color=INK, size=12))
+        lo, hi = k * min(part["p5"].min(), real), k * max(part["p95"].max(), real)
+        f.update_yaxes(autorange="reversed", showgrid=False, ticksuffix="  ")
+        f.update_xaxes(ticksuffix="%" if pct else "", range=[lo - 0.04 * (hi - lo), hi + 0.04 * (hi - lo)])
+        strips += card(meas[0].upper() + meas[1:], style(f, 140, top=24, hover="closest"))
+    about = (f"<p>The gaps between hours grow {sp['b']:.2f} as fast as the price level, the same in every year, and "
+             f"each year's gaps are a further {sp['spread_factor_sd']:.0%} up or down (one standard deviation). "
+             f"Measured on DK1 prices {(pd.Period(sp['from'], 'M') - 24).strftime('%b %Y')} to {pd.Period(sp['to'], 'M').strftime('%b %Y')}, "
+             "each month against the same month two years before. "
+             "In the 2021-22 gas crisis the gaps grew fully with the level.</p>"
+             "<p>First attempt: gaps grow fully with the level. The value and the hedge use the second.</p>"
+             f"<p>Code: <a href='{code}'>value/</a>.</p>")
+    check_tab = f"""
+<div class='grid2'>
+<div>{strips}
+<p class='note'>Dec 2025 to Nov 2026 at its real monthly prices, weeks drawn from the two years before, 200 paths.
+Bar: the paths' 5% to 95%, green if the real value is inside it, red if not. Dot: the paths' median.</p></div>
+{card("The assumption", about)}
+</div>"""
+    return {"Value": value_tab, "Hedge": hedge_tab, "Check": check_tab}
+
+
 live_tabs = {k: v for k, v in [*[(k, v) for k, v in live_tabs.items() if k != "Method"],
                                 ("Helping Energinet", live_split()), ("Method", live_tabs["Method"])]}
 
 Path("docs").mkdir(exist_ok=True)
 Path("docs/index.html").write_text(
-    render("DK1 battery trading", live_tabs, "<a href='backtest.html'>Backtest</a>", finding()), encoding="utf-8")
+    render("DK1 battery trading", live_tabs, "<a href='backtest.html'>Backtest</a><a href='value.html'>2027 value</a>",
+           finding()), encoding="utf-8")
 Path("docs/backtest.html").write_text(
-    render("DK1 battery trading: backtest", backtest_tabs, "<a href='index.html'>Live page</a>",
+    render("DK1 battery trading: backtest", backtest_tabs,
+           "<a href='index.html'>Live page</a><a href='value.html'>2027 value</a>",
            f"<p>Backtest, {bt_span}. Each day was planned on a forecast made without that day's prices, but the "
            f"forecasts were made afterwards. The live P&L is on the <a href='index.html'>main page</a>.</p>"),
     encoding="utf-8")
 print(f"docs/index.html: {len(ens['lv'])} live days, P&L {eur(ens['pnl'].iloc[-1]) if len(ens['lv']) else '-'} "
       f"(ensemble), next plan {latest:%d %b %Y}")
 print(f"docs/backtest.html: {ens['n']} backtest days")
+if Path("value/results/value.csv").exists():
+    Path("docs/value.html").write_text(
+        render("DK1 battery: what is it worth in 2027?", value_tabs(),
+               "<a href='index.html'>Live page</a><a href='backtest.html'>Backtest</a>",
+               "<p>Valued from the DK1 forward prices of one day. A 1 MW / 2 MWh battery, one cycle a day, "
+               "day-ahead only, after Nord Pool's fee and wear.</p>"),
+        encoding="utf-8")
+    print("docs/value.html")
 
 # summary for the desk page (jacobazu.github.io/desk), which pulls every project into one book
 d_all = runs["ensemble"]
