@@ -68,16 +68,15 @@ earn more after all costs, on the same days?
   they were made, and never changed. In time means before 12:00 Danish time the day before delivery (the auction's
   gate closure). Live days start with the first day saved in time on or after 5 December 2026.
 - A day saved late, and the days from 13 October 2026 (the battery's first live day) up to the first live day, are
-  made afterwards and kept in `bids/live_curves_backfill.csv`. They are starred and not counted in the live test.
-- Days are scored when their prices are out. Not shown until 1 June 2027, then judged with the tests above on all
-  live days scored by then.
+  made afterwards and kept in `bids/live_curves_backfill.csv`. They are starred and kept apart from the live days.
+- Days are scored when their prices are out.
 
 ## Left out
 
 Rounding to Nord Pool's 0.1 MW lots, block orders, intraday trading, reserves, and any effect of the battery's bids
 on the price.
 
-## Changed 4 Dec 2026: no live test
+## Changed 4 Dec 2026: backtest only
 
-The bid curves are judged on the backtest only. Nothing is judged on 1 June 2027 and the live run stops. The curves
-already saved stay in `bids/`.
+The tests run on the backtest only. The live run stopped on 4 December 2026; the curves already saved stay in
+`bids/`.
