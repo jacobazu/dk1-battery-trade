@@ -74,3 +74,12 @@ The first attempt above failed the check on all three measures. This is a second
   assumption: 2027 reserve prices look like those 12 months, the battery is paid the clearing price, and activation
   energy and wear while holding reserves are left out.
 - The hedge is also worked out for the income with reserves.
+
+## Changed 7 December 2026: month levels and falling reserve prices
+
+- Month levels, how wide: for each 12 months from December 2017 to November 2026, the month-level model fitted on
+  earlier months only, started at the last month, 4,000 draws, seed 0 (`levels.py`). The page shows the share of
+  months whose real average lies between the 5% and 95% points. The model is not changed.
+- Reserve prices: the 2027 value with reserves is also worked out with every reserve price times 0, 0.1 ... 1.2, and
+  with each market's change from December 2024 - November 2025 to December 2025 - November 2026 applied once more.
+  Same paths and the same pick of market the day before.

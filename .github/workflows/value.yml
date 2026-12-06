@@ -26,6 +26,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python value/curve.py
       - run: python value/paths.py
+      - run: python value/levels.py
       - run: python value/check.py
       - run: python value/value.py
       - run: python value/hedge.py
