@@ -1,7 +1,8 @@
 """2027 value of the battery: intrinsic on the forward curve, total over the price paths with each day's prices known.
 With drift: the same paths with gaps that grow with time. With reserves: each day the market that paid most the day
 before, day-ahead or 1 MW in FCR, aFRR up or mFRR up (7 Dec 2026). Writes results/value.csv, value_months.csv,
-value_paths.csv and value_markets.csv."""
+value_paths.csv and value_markets.csv. Reserve prices scaled, and each market's change over the last year once more:
+value_reserve_prices.csv (7 Dec 2026)."""
 import sys
 from pathlib import Path
 
@@ -22,21 +23,32 @@ LAST = ("2025-12-01", "2026-12-01")  # reserve prices from the last 12 months
 CACHE = HERE / "cache" / "reserves.csv"
 
 
-def reserve_prices():
-    """€ a day for 1 MW in each reserve market, by danish date (reserves.py, aFRR as in afrr_fix.py)"""
-    if CACHE.exists():
-        r = pd.read_csv(CACHE, index_col=0, parse_dates=True)
-    else:
+def reserve_cache():
+    if not CACHE.exists():
         sys.path.append(str(HERE.parent))
         from reserves import reserves
         r = reserves()
         r.index = pd.to_datetime(r.index)
         CACHE.parent.mkdir(exist_ok=True)
         r.to_csv(CACHE)
+    return pd.read_csv(CACHE, index_col=0, parse_dates=True)
+
+
+def reserve_trend():
+    """each market: last 12 months' average over the 12 months before"""
+    r = reserve_cache()
+    a = r.loc[(r.index >= LAST[0]) & (r.index < LAST[1]), RESERVES].mean()
+    b = r.loc[(r.index >= "2024-12-01") & (r.index < LAST[0]), RESERVES].mean()
+    return (a / b).to_numpy()
+
+
+def reserve_prices():
+    """€ a day for 1 MW in each reserve market, by danish date (reserves.py, aFRR as in afrr_fix.py)"""
+    r = reserve_cache()
     return r.loc[(r.index >= LAST[0]) & (r.index < LAST[1]), RESERVES]
 
 
-def with_reserves(da, pool_days):
+def with_reserves(da, pool_days, scale=1.0):
     """per path day: income from the market that paid most the day before (day-ahead on 1 Jan), and which"""
     r = reserve_prices()
     d = pd.DatetimeIndex(pool_days.ravel())
@@ -44,7 +56,7 @@ def with_reserves(da, pool_days):
     d = d.where(d >= LAST[0], d + pd.Timedelta(days=7))
     res = r.reindex(d).to_numpy().reshape(pool_days.shape + (len(RESERVES),))
     assert not np.isnan(res).any()
-    opt = np.concatenate([da[..., None], res], axis=2)        # paths x days x markets
+    opt = np.concatenate([da[..., None], res * scale], axis=2)        # paths x days x markets
     pick = np.zeros(da.shape, dtype=int)
     pick[:, 1:] = opt[:, :-1].argmax(axis=2)
     return np.take_along_axis(opt, pick[..., None], axis=2)[..., 0], pick
@@ -96,8 +108,18 @@ def main():
 
     mk = ["day-ahead"] + RESERVES
     pd.DataFrame({"market": mk, "share_of_days": [(pick == k).mean() for k in range(len(mk))],
-                  "income": [(mix * (pick == k)).sum(axis=1).mean() for k in range(len(mk))]}
+                  "income": [(mix * (pick == k)).sum(axis=1).mean() for k in range(len(mk))],
+                  "last_year_change": [np.nan, *(reserve_trend() - 1)]}
                  ).round(3).to_csv(OUT / "value_markets.csv", index=False)
+
+    # reserve prices times k, and each market's last-year change once more
+    rs = [(f"{k:.1f}", k) for k in np.arange(0, 1.21, 0.1)] + [("trend", reserve_trend())]
+    out = []
+    for name, k in rs:
+        x, pk = with_reserves(share * prof, pool_days, k)
+        out.append({"reserve_prices": name, "per_day": x.sum(axis=1).mean() / 365,
+                    "year_p5": np.quantile(x.sum(axis=1), 0.05), "reserve_days": (pk > 0).mean()})
+    pd.DataFrame(out).round(3).to_csv(OUT / "value_reserve_prices.csv", index=False)
 
     # per path and month, for the hedge: income, price times sale, swings times sale, net sale, average price
     cols = {"path": np.arange(N), "year": year, "year_with_reserves": ymix}

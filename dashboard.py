@@ -979,6 +979,22 @@ def finding():
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
+def level_card(r):
+    if not (r / "level_check.csv").exists():
+        return ""
+    lc = pd.read_csv(r / "level_check.csv")
+    f = go.Figure(go.Bar(x=lc["year"].astype(str), y=100 * lc["in_90"], marker_color=INK, showlegend=False,
+                         customdata=100 * lc["in_50"],
+                         hovertemplate="%{y:.0f}% of months inside 5% to 95%, %{customdata:.0f}% inside 25% to 75%"
+                                       "<extra></extra>"))
+    f.add_hline(y=90, line=dict(color=ACCENT, width=2, dash="dot"))
+    f.update_yaxes(ticksuffix="%", range=[0, 105])
+    return card("Month levels, 12 months ahead: months inside the 5% to 95% band",
+                style(f, 220, hover="closest")
+                + "<p class='note'>Started from the last month, not the forward, with the model fitted on earlier "
+                  "months only. Dotted: 90%.</p>")
+
+
 def years_strips(r):
     """each 12 months from Dec 2018 to Nov 2026: where the real value fell in the paths"""
     if not (r / "years.csv").exists():
@@ -1023,6 +1039,8 @@ def value_tabs():
     share = [i for i in v.index if i.startswith("total at")][0]
     mix = v.loc[[i for i in v.index if i.startswith("with reserves")][0]]
     mk = pd.read_csv(r / "value_markets.csv")
+    rp = pd.read_csv(r / "value_reserve_prices.csv")
+    trend_k = 1 + mk["last_year_change"].iloc[1:].to_numpy()
     code = "https://github.com/jacobazu/dk1-battery-trade/tree/main/value"
 
     # forward per month and where the paths' month averages land
@@ -1054,6 +1072,22 @@ def value_tabs():
                           hovertemplate="%{y:,.0f} € a year, %{customdata:.0f}% of days<extra></extra>"))
     f5.update_yaxes(ticksuffix=" €")
 
+    # value with reserves if reserve prices are k times last year's
+    sc, tr = rp[rp["reserve_prices"] != "trend"].copy(), rp[rp["reserve_prices"] == "trend"].iloc[0]
+    sc["k"] = 100 * sc["reserve_prices"].astype(float)
+    f6 = go.Figure()
+    f6.add_trace(go.Scatter(x=sc["k"], y=sc["per_day"], mode="lines+markers", line=dict(color=INK, width=2),
+                            marker=dict(size=8), name="With reserves", customdata=100 * sc["reserve_days"],
+                            hovertemplate="%{y:,.0f} € a day, %{customdata:.0f}% of days in reserves<extra></extra>"))
+    f6.add_hline(y=v.loc[share, "per_day"], line=dict(color=ACCENT, width=2, dash="dot"))
+    f6.add_annotation(x=0, y=v.loc[share, "per_day"], xanchor="left", yanchor="bottom", showarrow=False,
+                      text="day-ahead only", font=dict(color=ACCENT, size=12))
+    f6.add_trace(go.Scatter(x=[100], y=[tr["per_day"]], mode="markers", name="Last year's change once more",
+                            marker=dict(color=ACCENT, size=11, symbol="diamond"),
+                            hovertemplate="%{y:,.0f} € a day<extra></extra>"))
+    f6.update_xaxes(ticksuffix="%")
+    f6.update_yaxes(ticksuffix=" €", rangemode="tozero")
+
     value_tab = f"""
 <div class='kpis'>
 {kpi("Day-ahead, each day's prices known", f"{tot['per_day']:,.0f} € a day", f"{intr['per_day']:,.0f} on the forward curve; 1 year in 20 below {tot['year_p5']:,.0f} € a year", ACCENT)}
@@ -1067,9 +1101,13 @@ def value_tabs():
 </div>
 <div class='grid2 even'>
 {card("With reserves: income by market over the year", style(f5, 300, hover="closest"))}
+{card("If reserve prices are a share of Dec 2025 to Nov 2026", style(f6, 300, hover="closest"))}
+</div>
+<div class='grid2 even'>
 {card("Reserves rest on an assumption", "<p>2027 reserve prices look like Dec 2025 to Nov 2026. Each day the battery "
       "takes the market that paid most the day before. It is paid the clearing price; activation energy and wear "
-      "while holding reserves are left out. aFRR fell from about 1,000 to 150 € a day over 2025-26.</p>"
+      "while holding reserves are left out. Over the last year aFRR up fell "
+      f"{1 - trend_k[1]:.0%}, FCR changed {trend_k[0] - 1:+.0%} and mFRR up {trend_k[2] - 1:+.0%}.</p>"
       f"<p>Day-ahead days count at {share.split()[2]} of perfect foresight, what the battery's own plan reaches "
       "in the backtest.</p>")}
 </div>"""
@@ -1155,7 +1193,7 @@ def value_tabs():
 <p class='note'>Dec 2025 to Nov 2026 at its real monthly prices, weeks drawn from the two years before, 200 paths.
 Bar: the paths' 5% to 95%, green if the real value is inside it, red if not. Dot: the paths' median.</p></div>
 {card("The assumption", about)}
-</div>{years_strips(r)}"""
+</div>{years_strips(r)}<div class='grid2'>{level_card(r)}</div>"""
     return {"Value": value_tab, "Hedge": hedge_tab, "Check": check_tab}
 
 
@@ -1175,7 +1213,7 @@ Path("docs/backtest.html").write_text(
 print(f"docs/index.html: {len(ens['lv'])} live days, P&L {eur(ens['pnl'].iloc[-1]) if len(ens['lv']) else '-'} "
       f"(ensemble), next plan {latest:%d %b %Y}")
 print(f"docs/backtest.html: {ens['n']} backtest days")
-if Path("value/results/value_markets.csv").exists():
+if Path("value/results/value_reserve_prices.csv").exists():
     Path("docs/value.html").write_text(
         render("DK1 battery: what is it worth in 2027?", value_tabs(),
                "<a href='index.html'>Live page</a><a href='backtest.html'>Backtest</a>",
