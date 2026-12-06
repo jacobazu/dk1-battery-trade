@@ -36,3 +36,22 @@
 Where this file says the value is not trusted, the page says instead that the value rests on an assumption, and names
 it: that the gaps between hours grow with the price level, as in the weeks the paths are drawn from. It also says
 which measure failed.
+
+## Changed 6 December 2026: the gaps between hours
+
+The first attempt above failed the check on all three measures. This is a second attempt; the page shows both.
+
+- Each hour of a past day is kept as its gap to its calendar month's average price.
+- In a path, an hour is the path's month level plus that gap times (month level / old month average) to the power b,
+  times the path's spread factor.
+- b is how much the daily spread grows when the price level grows. For every month from January 2015 to November
+  2026: the month's average daily highest minus lowest price and its average price, against the same month two years
+  before. b is the slope of the change in log spread on the change in log price.
+- The spread factor is one number per path, lognormal with mean 1. Its standard deviation in logs is that of the
+  yearly averages of what the slope leaves unexplained, by the year of the later month.
+- Then each month of a path is shifted, not scaled, so that its average over all paths is the month's target price.
+- The check is the same as above: period, pool, 200 paths, seed 1, the three measures and when one passes. The first
+  attempt's results are kept.
+- The 2027 value and the hedge use the second attempt. The page names the assumption: the gaps between hours grow b as
+  fast as the price level, the same in every year, plus a yearly spread factor; in the 2021-22 gas crisis they grew
+  fully with the level.
