@@ -101,15 +101,21 @@ the price level, measured on DK1 since 2015. € a day after fees and wear:
 | On the forward curve | 236 |
 | On the paths, prices known each day | 236 |
 | Spreads keep growing, about 24% every two years | 293 |
-| Plus reserves, on the days they paid most the day before | 491 |
+| Plus reserves, on the days they paid most the day before | 484 |
 
 - Reacting to prices adds almost nothing over the forward curve. The battery is empty at midnight, so each day stands
   alone.
 - Selling month and quarter forwards removes 53% of the variance of day-ahead income. With reserves, only 9%.
 - In 6 of 8 years from 2019 to 2026 the real spread and profit fell inside the paths' 5-95% range if spreads keep
   growing, and in 5 of 8 if not. The misses are 2020 and the 2021-22 gas crisis.
-- Reserves assume their prices stay as in Dec 2025 to Nov 2026. At half those prices the value is 279 € a day. Below
-  30% it is day-ahead only. Each MWh delivered on a reserve day takes about 32 € a day off.
+- Reserves assume their prices stay as in Dec 2025 to Nov 2026. At half those prices the value is 274 € a day. Below
+  30% it is day-ahead only.
+- FCR days deliver the energy the grid frequency asked for, about 0.9 MWh a day out and 1.0 back in. With wear that
+  costs about 5 € a FCR day. For aFRR and mFRR the energy isn't public, so each MWh a day is shown to take about
+  12 € a day off.
+
+Could be improved: the paths' month levels are tested starting from the last month, not from forward prices, because
+there is no free history of DK1 forward prices. A year of saved daily settlements would allow that test.
 
 ## Where the costs come from
 
@@ -123,6 +129,10 @@ the price level, measured on DK1 since 2015. € a day after fees and wear:
 Code: [MIT](LICENSE). Not trading advice.
 
 Prices from [Energi Data Service](https://www.energidataservice.dk) (Energinet), used under "Conditions for use of Danish public-sector data". Not covered by the MIT License or endorsed by Energinet.
+
+Grid frequency from [netztransparenz.de](https://www.netztransparenz.de) (the German grid operators), used only to
+work out the daily FCR energy in [value/inputs/fcr_energy.csv](value/inputs/fcr_energy.csv); the frequency itself is
+not in this repo.
 
 Energinet changed DK1's past aFRR prices for 4 Jul 2025 to 16 Jan 2026 in early December 2026. They no longer match
 ENTSO-E's, and it is reported to Energinet. Until it's fixed, this repo uses those hours as they were on 26 Nov
