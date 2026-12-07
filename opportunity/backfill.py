@@ -6,6 +6,7 @@ auction. Kept in their own files, never mixed into the live ones, and starred on
 - 23 and 24 Nov 2026: no morning could be saved while Energinet's FCR prices were missing.
 - 25 Nov 2026: saved live without FCR; made again with FCR now the prices are back (RULES.md, 23 November).
   The live day stays as saved; the remake is marked as one.
+- 8 Dec 2026: no morning run, the GitHub account was suspended.
 A day already in the file is never made again. Scored by live.py with the live days.
     python opportunity/backfill.py
 """
@@ -22,7 +23,7 @@ from data import live_prices  # noqa: E402
 from live import CAP_BF, SCORED_BF, day, score  # noqa: E402
 from opportunity import PRODUCTS, plan, reserve_prices  # noqa: E402
 
-DAYS = list(pd.date_range("2026-10-13", "2026-11-14")) + [pd.Timestamp(d) for d in ("2026-11-23", "2026-11-24")]
+DAYS = list(pd.date_range("2026-10-13", "2026-11-14")) + [pd.Timestamp(d) for d in ("2026-11-23", "2026-11-24", "2026-12-08")]
 REMAKE = [pd.Timestamp("2026-11-25")]
 
 
