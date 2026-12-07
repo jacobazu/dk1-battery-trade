@@ -90,3 +90,11 @@ DK1's public activation data ends in 2024 for aFRR and March 2025 for mFRR, and 
 with reserves is also worked out with 0, 0.5, 1, 1.5, 2 and 3 MWh delivered on each reserve day. Each MWh costs wear
 (`costs.py`) and the 10% round-trip loss bought back at the day's average price. What the energy is paid is left out.
 The cost also counts in the pick of market the day before.
+
+## Changed 7 December 2026: FCR energy from the grid frequency
+
+- FCR days now pay for their energy. For each day from December 2025 to November 2026, 1 MW of FCR delivers -(f - 50
+  Hz) / 0.2 Hz MW, between -1 and 1, and nothing within 10 mHz of 50 Hz, from the continental European frequency at
+  netztransparenz.de (one to four seconds). Summed per Danish day in `inputs/fcr_energy.csv`: MWh delivered (up) and
+  taken (down). A FCR day costs wear on what it delivers plus up / 0.9 - down MWh at the path day's average price.
+- The 0 to 3 MWh scale above now applies to aFRR and mFRR days only.
