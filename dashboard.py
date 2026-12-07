@@ -992,7 +992,8 @@ def level_card(r):
     return card("Month levels, 12 months ahead: months inside the 5% to 95% band",
                 style(f, 220, hover="closest")
                 + "<p class='note'>Started from the last month, not the forward, with the model fitted on earlier "
-                  "months only. Dotted: 90%.</p>")
+                  "months only. Dotted: 90%. Could be improved: there is no free history of DK1 forward prices to "
+                  "start from instead.</p>")
 
 
 def years_strips(r):
@@ -1115,10 +1116,13 @@ def value_tabs():
 {card("If reserve prices are a share of Dec 2025 to Nov 2026", style(f6, 300, hover="closest"))}
 </div>
 <div class='grid2 even'>
-{card("If reserve days deliver energy: MWh a day, with wear and the 10% loss", style(f7, 300, hover="closest"))}
+{card("If aFRR and mFRR days deliver energy: MWh a day, with wear and the 10% loss", style(f7, 300, hover="closest"))}
 {card("Reserves rest on an assumption", "<p>2027 reserve prices look like Dec 2025 to Nov 2026. Each day the battery "
-      "takes the market that paid most the day before. It is paid the clearing price. How much energy a reserve day "
-      "delivers is not in the public data, so it is shown on a scale; what that energy is paid is left out. Over the last year aFRR up fell "
+      "takes the market that paid most the day before. It is paid the clearing price.</p>"
+      f"<p>FCR days deliver what the grid frequency asked for (netztransparenz.de, Dec 2025 to Nov 2026), with wear "
+      f"and the loss bought back: {mk['energy_cost_a_day'].iloc[1]:,.0f} € a day. For aFRR and mFRR the energy is "
+      "not in the public data, so it is shown on a scale; what it is paid is left out.</p>"
+      "<p>Over the last year aFRR up fell "
       f"{1 - trend_k[1]:.0%}, FCR changed {trend_k[0] - 1:+.0%} and mFRR up {trend_k[2] - 1:+.0%}.</p>"
       f"<p>Day-ahead days count at {share.split()[2]} of perfect foresight, what the battery's own plan reaches "
       "in the backtest.</p>")}
@@ -1225,7 +1229,7 @@ Path("docs/backtest.html").write_text(
 print(f"docs/index.html: {len(ens['lv'])} live days, P&L {eur(ens['pnl'].iloc[-1]) if len(ens['lv']) else '-'} "
       f"(ensemble), next plan {latest:%d %b %Y}")
 print(f"docs/backtest.html: {ens['n']} backtest days")
-if Path("value/results/value_reserve_costs.csv").exists():
+if "energy_cost_a_day" in pd.read_csv("value/results/value_markets.csv").columns:
     Path("docs/value.html").write_text(
         render("DK1 battery: what is it worth in 2027?", value_tabs(),
                "<a href='index.html'>Live page</a><a href='backtest.html'>Backtest</a>",
