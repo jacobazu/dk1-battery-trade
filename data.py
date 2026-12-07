@@ -1,7 +1,9 @@
 """Forecasts and prices from the price repo on GitHub."""
+import os
+
 import pandas as pd
 
-REPO = "https://raw.githubusercontent.com/jacobazu/dk1-price-forecasting/master/"
+REPO = os.environ.get("PRICE_REPO", "https://raw.githubusercontent.com/jacobazu/dk1-price-forecasting/master/")
 PARTS = ["bmtx", "learx", "xgbx"]  # the ensemble is their average
 MODELS = ["ensemble"] + PARTS      # the plan uses the ensemble, the others are compared
 

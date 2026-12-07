@@ -6,6 +6,7 @@ C: B plus energinet's reserves: capacity at 07:15 the day before, then the day-a
 Writes solar/results/daily.csv, hourly.csv, summary.csv
     python solar/solar.py
 """
+import os
 import sys
 import time
 from pathlib import Path
@@ -25,7 +26,7 @@ from opportunity import PRODUCTS, reserve_prices  # noqa: E402
 from reserves import nw_t  # noqa: E402
 
 OUT = HERE / "results"
-SOLAR = "https://raw.githubusercontent.com/jacobazu/dk1-renewables-forecasting/main/results/final_forecasts.csv"
+SOLAR = os.environ.get("WIND_REPO", "https://raw.githubusercontent.com/jacobazu/dk1-renewables-forecasting/main/") + "results/final_forecasts.csv"
 GRID = 1.0                       # MW, shared by panel and battery
 FIRST, SCORED_FROM = pd.Timestamp("2026-01-01"), pd.Timestamp("2026-02-01")
 C = costs()
