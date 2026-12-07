@@ -105,7 +105,7 @@ the price level, measured on DK1 since 2015. € a day after fees and wear:
 
 - Reacting to prices adds almost nothing over the forward curve. The battery is empty at midnight, so each day stands
   alone.
-- Selling month and quarter forwards removes 53% of the variance of day-ahead income. With reserves, only 9%.
+- Selling month and quarter forwards removes 53% of the variance of day-ahead income. With reserves, only 11%.
 - In 6 of 8 years from 2019 to 2026 the real spread and profit fell inside the paths' 5-95% range if spreads keep
   growing, and in 5 of 8 if not. The misses are 2020 and the 2021-22 gas crisis.
 - Reserves assume their prices stay as in Dec 2025 to Nov 2026. At half those prices the value is 274 € a day. Below
