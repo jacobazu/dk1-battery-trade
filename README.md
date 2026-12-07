@@ -1,8 +1,8 @@
 # DK1 battery trading
 
-Python on top of my [DK1 price forecasts](https://github.com/jacobazu/dk1-price-forecasting) (R). It plans a 2 MWh / 1 MW battery from each day's forecast and measures the risk of the plan. On the dashboard you pick the forecast: the ensemble (the default) or one of the three models alone, to compare.
+Python on top of my [DK1 price forecasts](https://codeberg.org/jacobazu/dk1-price-forecasting) (R). It plans a 2 MWh / 1 MW battery from each day's forecast and measures the risk of the plan. On the dashboard you pick the forecast: the ensemble (the default) or one of the three models alone, to compare.
 
-Dashboard: [jacobazu.github.io/dk1-battery-trade](https://jacobazu.github.io/dk1-battery-trade/)
+Dashboard: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
 
 Methods: [one page (PDF)](notes/method.pdf)
 
@@ -92,7 +92,7 @@ Backtest, 327 days from 18 Nov 2025 to 10 Oct 2026, scored per quarter-hour, €
 ## What the battery is worth in 2027
 
 I valued the same battery for 2027 from the DK1 forward prices of 3 Dec 2026
-([page](https://jacobazu.github.io/dk1-battery-trade/value.html), [code](value/)). 500 price paths: each month moves
+([page](https://jacobq.dk/dk1-battery-trade/value.html), [code](value/)). 500 price paths: each month moves
 around its forward, and each day is a real day from the two years before. The gaps between hours grow 0.65 as fast as
 the price level, measured on DK1 since 2015. € a day after fees and wear:
 
