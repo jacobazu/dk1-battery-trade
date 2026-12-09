@@ -1,0 +1,203 @@
+"""Backtest of every strategy on the same days, at quarter-hours, from 2 Oct 2025.
+
+trader            day-ahead only, on the price forecast
+trader+imbalance  the trader's day-ahead plan, then off it at the imbalance price, on a day-ahead guess of the
+                  imbalance price (the imbalance repo's v1, 1 Nov 2025 to 10 Oct 2026)
+energinet FCR/aFRR up/mFRR up  as much of one product as the charge can deliver, every hour
+best mix          capacity and day-ahead each hour with hindsight: the ceiling
+hands-off         capacity at 07:30 the day before on that day's prices, then day-ahead on the forecast
+trader, hindsight day-ahead only on the real prices
+
+Each with three end-of-day ways and one cycle or free cycles, and the reserve ones with no, pro rata or full
+activations. Writes results/backtest_daily.csv and results/backtest_summary.csv
+    python store.py && python backtest.py
+"""
+import sys
+from multiprocessing import Pool
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import store
+from battery import SETUP
+from data import load_all
+from plan import C, PRODUCTS, plan
+
+OUT = Path(__file__).parent / "results"
+FIRST = pd.Timestamp("2025-10-02")
+EFF = np.sqrt(SETUP["eff_rt"])
+WEAR = C["sell"] - C["buy"]
+ENDS = ["empty", "start", "free"]
+ACTS = ["none", "pro rata", "full"]
+
+
+def by_quarter(d, col):
+    """date -> 96 values of one column, danish days with all 96 quarters only (dst days drop out)"""
+    t = d["TimeUTC"].dt.tz_convert("Europe/Copenhagen")
+    x = pd.DataFrame({"date": t.dt.tz_localize(None).dt.normalize(), "q": t.dt.hour * 4 + t.dt.minute // 15,
+                      "v": d[col].to_numpy()})
+    out = {}
+    for day, g in x.groupby("date"):
+        if len(g) == 96 and g["q"].nunique() == 96:
+            out[day] = g.sort_values("q")["v"].to_numpy(float)
+    return out
+
+
+def by_hour(d, tc, col):
+    t = d[tc].dt.tz_convert("Europe/Copenhagen")
+    x = pd.DataFrame({"date": t.dt.tz_localize(None).dt.normalize(), "h": t.dt.hour, "v": d[col].to_numpy()})
+    x = x.groupby(["date", "h"])["v"].mean().reset_index()
+    return {day: g.set_index("h")["v"].reindex(range(24)).to_numpy(float) for day, g in x.groupby("date")}
+
+
+def inputs():
+    """every day's prices, guesses and activations"""
+    da = by_quarter(store.load("DayAheadPrices"), "DayAheadPriceEUR")
+    im = store.load("ImbalancePrice")
+    imb = by_quarter(im, "ImbalancePriceEUR")
+    spot = by_quarter(im, "SpotPriceEUR")
+    a_mw = by_quarter(im, "aFRRUpMW")
+    a_pr = by_quarter(im, "aFRRVWAUpEUR")
+    m_pr = by_quarter(im, "mFRRMarginalPriceUpEUR")
+    bought = by_hour(store.load("AfrrReservesNordic"), "TimeUTC", "UpProcuredMW")
+    res = store.reserve_prices("2025-09-01")
+    R = {d: g.set_index("hour").reindex(range(24))[PRODUCTS].to_numpy(float) for d, g in res.groupby("date")}
+    fc = load_all()
+    F = {d: g.sort_values("hour")["ensemble"].to_numpy(float) for d, g in fc.groupby("date") if len(g) == 24}
+    v1 = pd.read_csv(Path(__file__).parent / "inputs" / "imbalance_dayahead_v1.csv")
+    v1["TimeUTC"] = pd.to_datetime(v1["time"], utc=True)
+    gap = by_quarter(v1, "expected")
+
+    days = {}
+    for d in sorted(da):
+        prev = d - pd.Timedelta(days=1)
+        need = [da, imb, spot, a_mw, a_pr, m_pr, R, F]
+        if d < FIRST or any(d not in x for x in need) or prev not in da or prev not in R or prev not in a_mw \
+                or d not in bought or np.isnan(R[d]).any() or np.isnan(R[prev]).any() or np.isnan(F[d]).any():
+            continue
+        acts = {}
+        for day in (d, prev):
+            hb = np.repeat(bought[day], 4)
+            pr = np.clip(np.nan_to_num(a_mw[day]) / np.where(hb > 0, hb, np.nan), 0, 1)
+            full_a = (np.nan_to_num(a_mw[day]) > 0).astype(float)
+            full_m = (np.nan_to_num(m_pr[day]) > np.nan_to_num(spot[day]) + 0.01).astype(float)
+            z = np.zeros(96)
+            acts[day] = {"none": np.zeros((96, 3)),
+                         "pro rata": np.c_[z, np.nan_to_num(pr), z],      # mfrr activated MW isn't public
+                         "full": np.c_[z, full_a, full_m]}
+        price = lambda day: np.c_[np.zeros(96), np.nan_to_num(a_pr[day]), np.nan_to_num(m_pr[day])]
+        days[d] = {"da": da[d], "da_prev": da[prev], "fc": np.repeat(F[d], 4), "R": R[d], "R_prev": R[prev],
+                   "imb": imb[d], "imb_fc": da[d] + gap[d] if d in gap else None,
+                   "act": acts[d], "act_prev": acts[prev], "act_price": price(d), "act_price_prev": price(prev)}
+    return days
+
+
+def end_value(p):
+    """what a MWh left at midnight is worth: sold in tomorrow's top 2 hours at today's level, after the loss and
+    wear. A guess, from the prices the plan is made on"""
+    return EFF * np.sort(p)[-8:].mean() - WEAR
+
+
+def settle(x, x_act_plan, day, act):
+    """what a plan earned at the real prices. activation energy different from the plan is bought back (or sold)
+    at the imbalance price, with the round-trip loss"""
+    p, imb = day["da"], day["imb"]
+    out = np.clip(x["da"] + x["imb"], 0, None)                    # MWh out of the battery for trades
+    real = 0.25 * (day["act"][act] * x["cap"].repeat(4, axis=0)).sum(axis=1)   # MWh activated, per quarter
+    pay = 0.25 * (day["act"][act] * day["act_price"] * x["cap"].repeat(4, axis=0)).sum(axis=1)
+    gap = real - x_act_plan
+    parts = {"day-ahead": p @ x["da"] - C["buy"] * np.abs(x["da"]).sum(),
+             "imbalance": imb @ x["imb"],
+             "capacity": float(np.nansum(x["cap"] * day["R"])),
+             "activation pay": pay.sum() - np.sum(gap * imb) / SETUP["eff_rt"],
+             "wear": -WEAR * (out.sum() + real.sum())}
+    return parts
+
+
+def run(job):
+    """one strategy and variant through every day, the charge carried from day to day"""
+    name, end, act, cycles = job
+    soc, rows = 0.0, []
+    for d, day in DAYS.items():
+        start = soc if end == "free" else None
+        kw = dict(end=end, start=start, cycles=cycles)
+        a = act if act else "none"
+        if name == "trader":
+            x = plan(day["fc"], end_value=end_value(day["fc"]), **kw)
+        elif name == "trader, hindsight":
+            x = plan(day["da"], end_value=end_value(day["da"]), **kw)
+        elif name == "trader+imbalance":
+            if day["imb_fc"] is None:
+                continue
+            first = plan(day["fc"], end_value=end_value(day["fc"]), **kw)
+            x = plan(day["fc"], imb=day["imb_fc"], da_plan=first["da"], end_value=end_value(day["fc"]), **kw)
+        elif name.startswith("energinet"):
+            # as much of the one product as the charge can deliver (a price so high it always wins), paid the real one
+            prod = PRODUCTS.index(name.split(" ", 1)[1])
+            only = np.zeros((24, 3)); only[:, prod] = 10_000
+            x = plan(day["da"], only, act=day["act"][a], act_price=day["act_price"],
+                     end_value=end_value(day["da"]), **kw)
+        elif name == "best mix":
+            x = plan(day["da"], day["R"], act=day["act"][a], act_price=day["act_price"],
+                     end_value=end_value(day["da"]), **kw)
+        elif name == "hands-off":
+            # 07:30 the day before: yesterday's prices and activations stand in for tomorrow's
+            cap = plan(day["da_prev"], day["R_prev"], act=day["act_prev"][a], act_price=day["act_price_prev"],
+                       end_value=end_value(day["da_prev"]), **kw)["cap"]
+            x = plan(day["fc"], None, fix=cap, act=day["act_prev"][a], act_price=day["act_price_prev"],
+                     end_value=end_value(day["fc"]), **kw)
+        soc = x["soc"][-1]
+        rows.append({"date": d, "strategy": name, "end": end, "activations": act or "-",
+                     "cycles": "1" if cycles else "free", **settle(x, x["act"], day, a)})
+    return rows
+
+
+def jobs():
+    out = []
+    for end in ENDS:
+        for cycles in (1, None):
+            out += [("trader", end, None, cycles), ("trader, hindsight", end, None, cycles)]
+            out += [(s, end, a, cycles) for s in ("best mix", "hands-off") for a in ACTS]
+        out.append(("trader+imbalance", end, None, None))
+    # holding the MW all day needs charge all day, so these can't end empty
+    out += [(f"energinet {p}", "start", a, None) for p in PRODUCTS for a in ACTS]
+    return out
+
+
+def init(days):
+    global DAYS
+    DAYS = days
+
+
+def measures(g):
+    v = g.set_index("date")["total"]
+    pnl = v.cumsum()
+    return pd.Series({"days": len(v), "€ a day": v.mean(), "hit rate": (v > 0).mean(),
+                      "max drawdown": (pnl - pnl.cummax()).min(), "sharpe": v.mean() / v.std() * np.sqrt(365),
+                      **{k: g[k].mean() for k in ["day-ahead", "imbalance", "capacity", "activation pay", "wear"]}})
+
+
+def main():
+    days = inputs()
+    print(f"{len(days)} days, {min(days):%d %b %Y} to {max(days):%d %b %Y}", flush=True)
+    work = jobs()
+    with Pool(int(sys.argv[1]) if len(sys.argv) > 1 else 2, initializer=init, initargs=(days,)) as pool:
+        rows = [r for part in pool.imap_unordered(run, work) for r in part]
+    daily = pd.DataFrame(rows)
+    daily["total"] = daily[["day-ahead", "imbalance", "capacity", "activation pay", "wear"]].sum(axis=1)
+    OUT.mkdir(exist_ok=True)
+    daily.sort_values(["strategy", "end", "activations", "cycles", "date"]).round(2).to_csv(
+        OUT / "backtest_daily.csv", index=False)
+    keys = ["strategy", "end", "activations", "cycles"]
+    summary = daily.groupby(keys).apply(measures, include_groups=False).reset_index()
+    # share of the ceiling: best mix with the same end, activations and cycles
+    ceil = summary[summary["strategy"] == "best mix"].set_index(["end", "activations", "cycles"])["€ a day"]
+    look = lambda r: ceil.get((r["end"], r["activations"].replace("-", "none"), r["cycles"]))
+    summary["share of ceiling"] = summary["€ a day"] / summary.apply(look, axis=1)
+    summary.round(3).to_csv(OUT / "backtest_summary.csv", index=False)
+    print(summary[keys + ["days", "€ a day", "share of ceiling"]].round(2).to_string())
+
+
+if __name__ == "__main__":
+    main()
