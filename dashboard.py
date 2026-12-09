@@ -460,14 +460,24 @@ def pnl_tab():
     end = min(x.index.max() for x in series.values() if len(x))
     idx = pd.date_range(LAUNCH, end)
     series = {k: x.reindex(idx) for k, x in series.items()}
+    pf = pd.read_csv("results/perfect_live.csv", parse_dates=["date"]).set_index("date").reindex(idx)         if Path("results/perfect_live.csv").exists() else pd.DataFrame(index=idx)
+    pf = pf.rename(columns={"reserves only": "energinet only", "mix": "hands-off"})
     picker = "".join(f"<button data-pnl='{i}'{' class=active' if i == 0 else ''}>{NAME[k]}</button>"
                      for i, k in enumerate(series))
     views = ""
     for i, (k, v) in enumerate(series.items()):
         st = stats(v)
-        fig = go.Figure(go.Scatter(x=[idx[0] - DAY] + list(idx), y=[0] + list(v.fillna(0).cumsum()), mode="lines+markers",
-                                   line=dict(color=COL[k], width=2.5), marker=dict(size=5), showlegend=False,
-                                   hovertemplate="%{y:,.0f} €<extra></extra>"))
+        best = pf[k] if k in pf else pd.Series(np.nan, index=idx)
+        both = v.notna() & best.notna()
+        share = v[both].sum() / best[both].sum() if both.any() else np.nan
+        fig = go.Figure()
+        if best.notna().any():
+            fig.add_trace(go.Scatter(x=[idx[0] - DAY] + list(idx), y=[0] + list(best.fillna(0).cumsum()), mode="lines",
+                                     name="Perfect foresight", line=dict(color=BEIGE, width=2, dash="dot"),
+                                     hovertemplate="perfect foresight %{y:,.0f} €<extra></extra>"))
+        fig.add_trace(go.Scatter(x=[idx[0] - DAY] + list(idx), y=[0] + list(v.fillna(0).cumsum()), mode="lines+markers",
+                                 name=NAME[k], line=dict(color=COL[k], width=2.5), marker=dict(size=5),
+                                 hovertemplate="%{y:,.0f} €<extra></extra>"))
         fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
         fig.update_xaxes(tickformat="%d %b")
         bars = go.Figure(go.Bar(x=idx, y=v, marker_color=np.where(v.fillna(0) < 0, RED, COL[k]), width=0.7 * 864e5,
@@ -482,6 +492,7 @@ def pnl_tab():
 <div class='kpis'>
 {kpi("In total", eur(st['total']), f"{st['days']} days, {idx[0]:%d %b} to {idx[-1]:%d %b}", COL[k])}
 {kpi("A day", eur(st['a day']), f"best {eur(v.max())}, worst {eur(v.min())}", GREY)}
+{kpi("Of perfect foresight", pct(share), f"{eur(best[both].mean())} a day knowing the prices", GREY)}
 {kpi("Days with a profit", pct(st['profit days']), f"deepest drawdown {eur(st['drawdown'])}", GREY)}
 </div>
 {card("Added up", style(fig, 320))}
@@ -491,7 +502,8 @@ def pnl_tab():
 </div>"""
     return f"""<div class='picker'>{picker}</div>{views}
 {NOTE.format(" After fees and wear. Every strategy on the same days; days made afterwards use only what was known "
-             "each morning and are kept in their own files.")}"""
+             "each morning and are kept in their own files. Perfect foresight: the same strategy planned on the real "
+             "prices of the day.")}"""
 
 
 # ---------------------------------------------------------------- tab 3: backtest
@@ -506,6 +518,14 @@ def backtest_tab():
     v = {k: x.reindex(common) for k, x in v.items()}
     st = {k: stats(x) for k, x in v.items()}
     pf = st["perfect foresight"]["total"]
+    # each strategy's own perfect foresight: the same method on the real prices
+    sel = lambda s_, a, c: d[(d.strategy == s_) & (d.end == "start") & (d.activations == a) & (d.cycles == c)]
+    own = {"day-ahead only": sel("trader, hindsight", "-", "1").set_index("date")["total"],
+           "energinet only": sel("energinet FCR", "none", "free").set_index("date")["total"].to_frame("FCR").join(
+               [sel(f"energinet {k}", "none", "free").set_index("date")["total"].rename(k) for k in ["aFRR up", "mFRR up"]]
+           ).max(axis=1),
+           "hands-off": v["perfect foresight"]}
+    own = {k: x.reindex(common) for k, x in own.items()}
 
     fig = go.Figure()
     for k in ["perfect foresight", "hands-off", "energinet only", "day-ahead only"]:
@@ -551,16 +571,16 @@ def backtest_tab():
     fig.update_yaxes(ticksuffix=" €")
     cost_chart = style(fig, 300)
 
-    rows = [(NAME[k], COL[k], st[k], st[k]["total"] / pf) for k in ["day-ahead only", "energinet only", "hands-off"]]
-    rows.append(("Perfect foresight", BEIGE, st["perfect foresight"], 1.0))
+    rows = [(NAME[k], COL[k], st[k], st[k]["total"] / own[k].sum()) for k in ["day-ahead only", "energinet only", "hands-off"]]
     return f"""
 <div class='kpis'>
-{kpi("Day-ahead only", eur(st['day-ahead only']['a day']), "a day", COL["day-ahead only"])}
-{kpi("Reserves only", eur(st['energinet only']['a day']), "a day", COL["energinet only"])}
-{kpi("Mix", eur(st['hands-off']['a day']), f"a day, {st['hands-off']['total'] / pf:.0%} of perfect foresight", COL["hands-off"])}
+{kpi("Day-ahead only", eur(st['day-ahead only']['a day']), f"a day, {st['day-ahead only']['total'] / own['day-ahead only'].sum():.0%} of its perfect foresight", COL["day-ahead only"])}
+{kpi("Reserves only", eur(st['energinet only']['a day']), f"a day, {st['energinet only']['total'] / own['energinet only'].sum():.0%} of its perfect foresight", COL["energinet only"])}
+{kpi("Mix", eur(st['hands-off']['a day']), f"a day, {st['hands-off']['total'] / pf:.0%} of its perfect foresight", COL["hands-off"])}
 </div>
 {card(f"Added up, {common.min():%d %b %Y} to {common.max():%d %b %Y}", cum_chart)}
-{card("Each strategy", stats_table(rows))}
+{card("Each strategy", stats_table(rows) + "<p class='note'>Of perfect foresight: against the same strategy "
+      "planned on the real prices of the day. The dotted line is the mix's.</p>")}
 <div class='grid2'>
 {card("€ a day, by month", month_chart)}
 {card("Day-ahead only as a share of the mix", share_chart)}
