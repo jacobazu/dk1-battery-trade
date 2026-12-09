@@ -36,6 +36,8 @@ LAUNCH = pd.Timestamp("2026-10-13")  # first day traded on a live forecast
 COSTS = costs()
 # one colour per strategy, everywhere on the page
 COL = {"day-ahead only": ACCENT, "energinet only": TEAL, "hands-off": GREEN, "perfect foresight": BEIGE}
+NAME = {"day-ahead only": "Day-ahead only", "energinet only": "Energinet only", "hands-off": "Day-ahead + Energinet",
+        "perfect foresight": "Perfect foresight"}
 SPLIT = {"FCR": "#5b8a1a", "aFRR up": "#b32640", "mFRR up": INK, "sell": ACCENT, "buy": TEAL, "idle": LINE}
 TICKS = dict(tickvals=list(range(0, 25, 3)), ticktext=[f"{h:02d}:00" for h in range(0, 25, 3)])
 
@@ -98,17 +100,17 @@ def stats(v):
             "sharpe": v.mean() / v.std() * np.sqrt(365) if len(v) > 2 and v.std() > 0 else np.nan}
 
 
-def stats_table(rows):
+def stats_table(rows, share=True):
     head = ("<tr><th></th><th class='n'>Days</th><th class='n'>€ a day</th><th class='n'>In total</th>"
             "<th class='n'>Days with a profit</th><th class='n'>Deepest drawdown</th><th class='n'>Sharpe</th>"
-            "<th class='n'>Of perfect foresight</th></tr>")
+            + ("<th class='n'>Of perfect foresight</th>" if share else "") + "</tr>")
     body = ""
-    for name, c, s, share in rows:
+    for name, c, s, sh in rows:
         sharpe = "–" if pd.isna(s["sharpe"]) else f"{s['sharpe']:.1f}"
         body += (f"<tr><td><span class='dot' style='background:{c}'></span>{name}</td><td class='n'>{s['days']}</td>"
                  f"<td class='n'><b>{eur(s['a day'])}</b></td><td class='n'>{eur(s['total'])}</td>"
                  f"<td class='n'>{pct(s['profit days'])}</td><td class='n'>{eur(s['drawdown'])}</td>"
-                 f"<td class='n'>{sharpe}</td><td class='n'>{pct(share)}</td></tr>")
+                 f"<td class='n'>{sharpe}</td>" + (f"<td class='n'>{pct(sh)}</td>" if share else "") + "</tr>")
     return f"<table>{head}{body}</table>"
 
 
@@ -234,15 +236,79 @@ def days_strip(days, paid):
 days = split_days(caps) if caps is not None and len(caps) else {}
 
 
-# ---------------------------------------------------------------- tab 1: tomorrow
+# ---------------------------------------------------------------- tab 1: day-ahead
 
-def tomorrow_tab():
-    parts = []
+DAY = pd.Timedelta(days=1)
+NOTE = ("<p class='note'>Paper trading. Each plan is saved before the auction it is for.{}</p>")
+
+
+def no_forecast():
     now_dk = pd.Timestamp.now(tz="Europe/Copenhagen")
-    tomorrow = now_dk.normalize().tz_localize(None) + pd.Timedelta(days=1)
-    if latest < tomorrow:
-        parts.append(f"<p class='pill red'>No price forecast for {tomorrow:%a %d %b} yet"
-                     f"{', it comes about 10:30' if now_dk.hour < 12 else ''}.</p>")
+    tomorrow = now_dk.normalize().tz_localize(None) + DAY
+    if latest >= tomorrow:
+        return ""
+    return (f"<p class='pill red'>No price forecast for {tomorrow:%a %d %b} yet"
+            f"{', it comes about 10:30' if now_dk.hour < 12 else ''}.</p>")
+
+
+def dayahead_tab():
+    nxt = tr.iloc[-1]
+    f, q, S = nxt["f"], np.where(np.abs(nxt["q"]) < 1e-6, 0, nxt["q"]), nxt["S"]
+    fig, L = trade_chart(f, q, S, nxt["cost"], "ensemble", windows)
+    if nxt["actual"] is not None:   # once nord pool has published the day's prices, they go on top
+        fig.add_trace(go.Scatter(x=np.arange(24) + 0.5, y=nxt["actual"], mode="markers", name="Real price",
+                                 marker=dict(size=7, color="#ffffff", line=dict(color=INK, width=1.8)),
+                                 hovertemplate="Real %{y:.0f} €/MWh<extra></extra>"), row=1, col=1)
+    fig.update_layout(legend=dict(y=-0.08))
+    risk_chart = style(fig, 440, top=30)
+    fill = go.Figure()
+    fill.add_trace(go.Bar(x=np.arange(24) + 0.5, y=q, marker=dict(color=np.where(q < 0, TEAL, ACCENT)), width=0.6,
+                          showlegend=False, hovertemplate="%{y:.2f} MWh<extra></extra>"))
+    fill.add_trace(go.Scatter(x=np.arange(25), y=battery_fill(q), mode="lines", line=dict(color=GREY, width=2),
+                              name="Stored", hovertemplate="Stored %{y:.2f} MWh<extra></extra>"))
+    fill.update_xaxes(range=[0, 24], **TICKS)
+    fill.update_yaxes(ticksuffix=" MWh", range=[-1.2, 2.2])
+    loss = float((L["profit"] < 0).mean())
+    earned = (f"<div><span>at the real prices</span><b style='color:{GREEN if nxt['earned'] >= 0 else RED}'>"
+              f"{eur(nxt['earned'])}</b></div>" if not pd.isna(nxt["earned"]) else "")
+    recent = tr_live.tail(30).rename(columns={"planned": "expected", "earned": "realized"})
+    k = int((recent["realized"] < recent["floor"]).sum())
+    big = (f"<div class='big'><div><span>expected</span><b>{eur(nxt['planned'])}</b></div>"
+           f"<div><span>bad day (1 in 20)</span><b style='color:{RED}'>{eur(nxt['floor'])}</b></div>"
+           f"<div><span>chance of a loss</span><b>{'<1%' if loss < 0.005 else f'{loss:.0%}'}</b></div>"
+           f"<div><span>buy</span><b>{hours(windows(q < 0))}</b></div><div><span>sell</span><b>{hours(windows(q > 0))}</b></div>"
+           f"{earned}<div class='strip'><span>last {len(recent)} days, {k} below the bad day</span>{promise_strip(recent)}</div>"
+           f"</div>")
+
+    # track record since 13 oct
+    fig = go.Figure()
+    x = [LAUNCH - DAY] + list(tr_live["date"])
+    fig.add_trace(go.Scatter(x=x, y=[0] + list(tr_live["perfect"].cumsum()), mode="lines", name="Perfect foresight",
+                             line=dict(color=BEIGE, width=2, dash="dot"), hovertemplate="%{y:,.0f} €"))
+    fig.add_trace(go.Scatter(x=x, y=[0] + list(tr_live["earned"].cumsum()), mode="lines+markers", name="Day-ahead only",
+                             line=dict(color=COL["day-ahead only"], width=2.5), marker=dict(size=5),
+                             hovertemplate="%{y:,.0f} €"))
+    fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
+    fig.update_xaxes(tickformat="%d %b")
+    s_tr = stats(tr_live.set_index("date")["earned"])
+    share = tr_live["earned"].sum() / tr_live["perfect"].sum()
+    below = int((tr_live["earned"] < tr_live["floor"]).sum())
+    return f"""{no_forecast()}
+{card(f"Plan for {nxt['date']:%A %d %b}", big + risk_chart + style(fill, 200))}
+<div class='kpis'>
+{kpi("Since 13 Oct", eur(s_tr['total']), f"{eur(s_tr['a day'])} a day, {s_tr['days']} days", COL["day-ahead only"])}
+{kpi("Of perfect foresight", pct(share), f"backtest {pct(tr_bt['earned'].sum() / tr_bt['perfect'].sum())}", GREY)}
+{kpi("Below its bad day", f"{below} of {len(tr_live)}", "aim 1 in 20", RED)}
+{kpi("Deepest drawdown", eur(s_tr['drawdown']), f"{pct(s_tr['profit days'])} of days with a profit", GREY)}
+</div>
+{card("Track record, added up after fees and wear", style(fig, 340))}
+{NOTE.format("")}"""
+
+
+# ---------------------------------------------------------------- tab 2: day-ahead + energinet
+
+def mix_tab():
+    parts = [no_forecast()]
     if days:
         d = max(days); x = days[d]
         held = x["cap"].sum(axis=0)
@@ -255,86 +321,45 @@ def tomorrow_tab():
                + "</div>")
         note = (f"<p class='note'>Energinet published no {x['missing']} prices that morning, so {x['missing']} was "
                 f"left out.</p>" if x["missing"] else "")
-        parts.append(card(f"Hands-off, {d:%A %d %b}", big + day_chart(x) + note))
-    nxt = tr.iloc[-1]
-    f, q, S = nxt["f"], np.where(np.abs(nxt["q"]) < 1e-6, 0, nxt["q"]), nxt["S"]
-    fig, L = trade_chart(f, q, S, nxt["cost"], "ensemble", windows)
-    if nxt["actual"] is not None:   # once nord pool has published the day's prices, they go on top
-        fig.add_trace(go.Scatter(x=np.arange(24) + 0.5, y=nxt["actual"], mode="markers", name="Real price",
-                                 marker=dict(size=7, color="#ffffff", line=dict(color=INK, width=1.8)),
-                                 hovertemplate="Real %{y:.0f} €/MWh<extra></extra>"), row=1, col=1)
-    fig.update_layout(legend=dict(y=-0.08))
-    risk_chart = style(fig, 440, top=30)
-    step = np.arange(25)
-    fill = go.Figure()
-    fill.add_trace(go.Bar(x=np.arange(24) + 0.5, y=q, marker=dict(color=np.where(q < 0, TEAL, ACCENT)), width=0.6,
-                          showlegend=False, hovertemplate="%{y:.2f} MWh<extra></extra>"))
-    fill.add_trace(go.Scatter(x=step, y=battery_fill(q), mode="lines", line=dict(color=GREY, width=2), name="Stored",
-                              hovertemplate="Stored %{y:.2f} MWh<extra></extra>"))
-    fill.update_xaxes(range=[0, 24], **TICKS)
-    fill.update_yaxes(ticksuffix=" MWh", range=[-1.2, 2.2])
-    loss = float((L["profit"] < 0).mean())
-    earned = (f"<div><span>at the real prices</span><b style='color:{GREEN if nxt['earned'] >= 0 else RED}'>"
-              f"{eur(nxt['earned'])}</b></div>" if not pd.isna(nxt["earned"]) else "")
-    recent = tr_live.tail(30).rename(columns={"planned": "expected", "earned": "realized"})
-    k = int((recent["realized"] < recent["floor"]).sum())
-    big = (f"<div class='big'><div><span>expected</span><b>{eur(nxt['planned'])}</b></div>"
-           f"<div><span>bad day (1 in 20)</span><b style='color:{RED}'>{eur(nxt['floor'])}</b></div>"
-           f"<div><span>chance of a loss</span><b>{'<1%' if loss < 0.005 else f'{loss:.0%}'}</b></div>{earned}"
-           f"<div class='strip'><span>last {len(recent)} days, {k} below the bad day</span>{promise_strip(recent)}</div>"
-           f"</div>")
-    parts.append(card(f"Day-ahead only, {nxt['date']:%A %d %b}", big + risk_chart + style(fill, 200)))
-    return "".join(parts)
+        parts.append(card(f"Plan for {d:%A %d %b}", big + day_chart(x) + note))
 
-
-# ---------------------------------------------------------------- tab 2: track record
-
-def track_tab():
-    DAY = pd.Timedelta(days=1)
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=[LAUNCH - DAY] + list(tr_live["date"]), y=[0] + list(tr_live["perfect"].cumsum()),
-                             mode="lines", name="Day-ahead, perfect foresight", line=dict(color=BEIGE, width=2, dash="dot"),
-                             hovertemplate="%{y:,.0f} €"))
-    fig.add_trace(go.Scatter(x=[LAUNCH - DAY] + list(tr_live["date"]), y=[0] + list(tr_live["earned"].cumsum()),
-                             mode="lines+markers", name="Day-ahead only", line=dict(color=COL["day-ahead only"], width=2.5),
-                             marker=dict(size=5), hovertemplate="%{y:,.0f} €"))
     if len(ho_bf) or len(ho_live):
         # one line, a star on each day made afterwards
         allh = pd.concat([ho_bf, ho_live]).sort_values("date")
         star = (allh["kind"] == "backfill").to_numpy()
+        fig = go.Figure(go.Scatter(x=[allh["date"].min() - DAY] + list(allh["date"]),
+                                   y=[0] + list(allh["split day"].cumsum()), mode="lines+markers",
+                                   name="Day-ahead + Energinet", line=dict(color=COL["hands-off"], width=2.5),
+                                   marker=dict(symbol=["circle"] + ["star" if s else "circle" for s in star],
+                                               size=[5] + [9 if s else 5 for s in star]),
+                                   hovertemplate="%{y:,.0f} €"))
         fig.add_trace(go.Scatter(x=[allh["date"].min() - DAY] + list(allh["date"]),
-                                 y=[0] + list(allh["split day"].cumsum()), mode="lines+markers", name="Hands-off",
-                                 line=dict(color=COL["hands-off"], width=2.5),
-                                 marker=dict(symbol=["circle"] + ["star" if s else "circle" for s in star],
-                                             size=[5] + [9 if s else 5 for s in star]),
+                                 y=[0] + list(allh["day-ahead only"].cumsum()), mode="lines",
+                                 name="Day-ahead only, same days", line=dict(color=COL["day-ahead only"], width=1.5),
                                  hovertemplate="%{y:,.0f} €"))
-    fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
-    fig.update_xaxes(tickformat="%d %b")
-    cum_chart = style(fig, 360)
-
-    s_tr = stats(tr_live.set_index("date")["earned"])
-    s_ho = stats(ho_live.set_index("date")["split day"]) if len(ho_live) else None
-    share = tr_live["earned"].sum() / tr_live["perfect"].sum()
-    rows = [("Day-ahead only, since 13 Oct", COL["day-ahead only"], s_tr, share)]
-    if s_ho:
-        rows.append((f"Hands-off, since {ho_live['date'].min():%d %b}", COL["hands-off"], s_ho, np.nan))
-    if len(ho_bf):
-        rows.append(("Hands-off, made afterwards *", BEIGE, stats(ho_bf.set_index("date")["split day"]), np.nan))
-
-    paid = dict(zip(scored["date"], scored["split day"])) if scored is not None else {}
-    strip = card("Hands-off, every day so far", days_strip(days, paid)) if days else ""
-    return f"""
-<div class='kpis'>
-{kpi("Hands-off", eur(s_ho['a day']) if s_ho else "–", f"a day, {s_ho['days']} days" if s_ho else "", COL["hands-off"])}
-{kpi("Day-ahead only", eur(s_tr['a day']), f"a day, {s_tr['days']} days", COL["day-ahead only"])}
-{kpi("Day-ahead only, of perfect foresight", pct(share), f"backtest {pct(tr_bt['earned'].sum() / tr_bt['perfect'].sum())}", GREY)}
-{kpi("Day-ahead only, below its bad day", f"{int((tr_live['earned'] < tr_live['floor']).sum())} of {len(tr_live)}", "aim 1 in 20", RED)}
-</div>
-{card("Added up, after fees and wear", cum_chart)}
-{card("Each strategy", stats_table(rows))}
-{strip}
-<p class='note'>Paper trading. Each plan is saved before the auction it is for. * Made afterwards from what was known
-each morning, kept in its own file.</p>"""
+        fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
+        fig.update_xaxes(tickformat="%d %b")
+        s_ho = stats(ho_live.set_index("date")["split day"]) if len(ho_live) else None
+        rows = []
+        if s_ho:
+            rows.append((f"Live, since {ho_live['date'].min():%d %b}", COL["hands-off"], s_ho, np.nan))
+        if len(ho_bf):
+            rows.append(("Made afterwards *", BEIGE, stats(ho_bf.set_index("date")["split day"]), np.nan))
+        if s_ho:
+            parts.append(f"""<div class='kpis'>
+{kpi(f"Since {ho_live['date'].min():%d %b}", eur(s_ho['total']), f"{eur(s_ho['a day'])} a day, {s_ho['days']} days", COL["hands-off"])}
+{kpi("Day-ahead only, same days", eur(ho_live['day-ahead only'].mean()), "a day", COL["day-ahead only"])}
+{kpi("Deepest drawdown", eur(s_ho['drawdown']), f"{pct(s_ho['profit days'])} of days with a profit", GREY)}
+</div>""")
+        parts.append(card("Track record, added up after fees and wear", style(fig, 340)))
+        parts.append(card("Live and made afterwards", stats_table(rows, share=False)))
+    if days:
+        paid = dict(zip(scored["date"], scored["split day"])) if scored is not None else {}
+        parts.append(card("Every day so far", days_strip(days, paid)))
+    parts.append(NOTE.format(" Capacity is chosen before Energinet's 07:30 auctions on what is known then; day-ahead "
+                             "is planned on the price forecast in what is left. * Made afterwards from what was "
+                             "known each morning, kept in its own file."))
+    return "".join(parts)
 
 
 # ---------------------------------------------------------------- tab 3: backtest
@@ -352,7 +377,7 @@ def backtest_tab():
 
     fig = go.Figure()
     for k in ["perfect foresight", "hands-off", "energinet only", "day-ahead only"]:
-        fig.add_trace(go.Scatter(x=common, y=v[k].cumsum(), mode="lines", name=k.capitalize(),
+        fig.add_trace(go.Scatter(x=common, y=v[k].cumsum(), mode="lines", name=NAME[k],
                                  line=dict(color=COL[k], width=1.5 if k == "perfect foresight" else 2.5,
                                            dash="dot" if k == "perfect foresight" else "solid"),
                                  hovertemplate="%{y:,.0f} €"))
@@ -362,7 +387,7 @@ def backtest_tab():
     month = pd.DataFrame(v).groupby(common.to_period("M")).mean()
     fig = go.Figure()
     for k in ["day-ahead only", "energinet only", "hands-off"]:
-        fig.add_trace(go.Bar(x=month.index.strftime("%b %y"), y=month[k], name=k.capitalize(), marker_color=COL[k],
+        fig.add_trace(go.Bar(x=month.index.strftime("%b %y"), y=month[k], name=NAME[k], marker_color=COL[k],
                              hovertemplate="%{y:,.0f} € a day"))
     fig.add_trace(go.Scatter(x=month.index.strftime("%b %y"), y=month["perfect foresight"], mode="markers",
                              name="Perfect foresight", marker=dict(color=GREY, size=10, symbol="line-ew-open", line=dict(width=2)),
@@ -394,23 +419,23 @@ def backtest_tab():
     fig.update_yaxes(ticksuffix=" €")
     cost_chart = style(fig, 300)
 
-    rows = [(k.capitalize(), COL[k], st[k], st[k]["total"] / pf) for k in ["day-ahead only", "energinet only", "hands-off"]]
+    rows = [(NAME[k], COL[k], st[k], st[k]["total"] / pf) for k in ["day-ahead only", "energinet only", "hands-off"]]
     rows.append(("Perfect foresight", BEIGE, st["perfect foresight"], 1.0))
     return f"""
 <div class='kpis'>
 {kpi("Day-ahead only", eur(st['day-ahead only']['a day']), "a day", COL["day-ahead only"])}
 {kpi("Energinet only", eur(st['energinet only']['a day']), "a day", COL["energinet only"])}
-{kpi("Hands-off", eur(st['hands-off']['a day']), f"a day, {st['hands-off']['total'] / pf:.0%} of perfect foresight", COL["hands-off"])}
+{kpi("Day-ahead + Energinet", eur(st['hands-off']['a day']), f"a day, {st['hands-off']['total'] / pf:.0%} of perfect foresight", COL["hands-off"])}
 </div>
 {card(f"Added up, {common.min():%d %b %Y} to {common.max():%d %b %Y}", cum_chart)}
 {card("Each strategy", stats_table(rows))}
 <div class='grid2'>
 {card("€ a day, by month", month_chart)}
-{card("Day-ahead only as a share of hands-off", share_chart)}
+{card("Day-ahead only as a share of day-ahead + Energinet", share_chart)}
 </div>
 {card(f"Holding 1 MW of aFRR up for an hour: what it costs and what it pays, {span}", cost_chart)}
 <p class='note'>Day-ahead only: buys and sells on the price forecast. Energinet only: each day the reserve that paid most
-the day before. Hands-off: at 07:30 the day before, capacity on that day's prices, then day-ahead on the forecast in
+the day before. Day-ahead + Energinet: at 07:30 the day before, capacity on that day's prices, then day-ahead on the forecast in
 what is left. Every plan uses only what was known when it was made. Quarter-hours; the days the clocks change are left
 out.</p>"""
 
@@ -537,7 +562,7 @@ resize();
 
 
 Path("docs").mkdir(exist_ok=True)
-Path("docs/index.html").write_text(render({"Tomorrow": tomorrow_tab(), "Track record": track_tab(),
+Path("docs/index.html").write_text(render({"Day-ahead": dayahead_tab(), "Day-ahead + Energinet": mix_tab(),
                                            "Backtest": backtest_tab(), "Method": method_tab()}), encoding="utf-8")
 Path("docs/backtest.html").unlink(missing_ok=True)
 print(f"docs/index.html: day-ahead {len(tr_live)} live days, hands-off {len(ho_live)} live days, next plan {latest:%d %b %Y}")
