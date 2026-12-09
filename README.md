@@ -1,55 +1,48 @@
-# DK1 battery trading
+# DK1 battery
 
-Python on top of my [DK1 price forecasts](https://codeberg.org/jacobazu/dk1-price-forecasting) (R). It plans a 2 MWh / 1 MW battery from each day's forecast. On the dashboard you pick the forecast: the ensemble (the default) or one of the three models alone, to compare.
+A simulated 1 MW / 2 MWh battery in DK1, traded three ways on the same days, each using only what is known when it
+decides:
 
-Dashboard: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
+- Day-ahead only: buys and sells on my [DK1 price forecast](https://codeberg.org/jacobazu/dk1-price-forecasting).
+- Energinet only: each day the reserve (FCR, aFRR up or mFRR up) that paid most the day before.
+- Hands-off: at 07:30 the day before, capacity for Energinet hour by hour, then day-ahead in what is left. Runs live
+  every day.
 
-## Live first
+Page: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
 
-The dashboard's main page shows only the paper P&L since 13 Oct 2026, planned on forecasts saved before each auction. The backtest is on its own page, and is probably a bit flattering since I built the plan with that period in view.
+## Backtest
 
-## Day-ahead or Energinet's reserves
+2 Oct 2025 to 8 Dec 2026, 418 days at quarter-hours, after fees and wear
+([results/backtest_summary.csv](results/backtest_summary.csv)):
 
-Instead of trading, the battery can keep power free for Energinet (FCR, aFRR, mFRR) and be paid for standing ready. Rules in
-[opportunity/RULES.md](opportunity/RULES.md). Backtest, 1 MW, 19 Nov 2025 to
-10 Oct 2026, a day after fees and wear:
+| | € a day | Of perfect foresight |
+|---|---|---|
+| Day-ahead only | 170 | 21% |
+| Energinet only | 521 | 65% |
+| Hands-off | 605 | 75% |
+| Perfect foresight | 802 | |
 
-| Rule | € a day |
-|---|---|
-| Day-ahead trading only | 177 |
-| The whole day in the market that paid most yesterday | 521 |
-| Split hour by hour: capacity chosen at 07:15, before Energinet's auctions, day-ahead in the rest | 634 |
+Day-ahead alone made 12% of what hands-off made in late 2025 and 44% in summer 2026, as reserve prices fell.
 
-- The split beats one market a day by 112 € a day (Newey-West t = 6.5).
-- Holding power for Energinet is cheap in the evening peak and dear in the morning: the day-ahead profit given up for
-  1 MW of aFRR is about 40 € an hour at 08:00–10:00 and under 15 € at 17:00–20:00, when aFRR pays 30–40 €.
-- A first version chose the capacity on the 10:30 price forecast, which isn't out before the 07:30 auctions. It gave
-  650 € a day. The corrected rule is the one that counts.
-- Price taker: DK1's reserve markets are small, and activation energy isn't counted.
-- Runs live as a paper trade from 14 Nov 2026: the capacity is saved each morning before the auctions and scored when
-  the day is over (the Helping Energinet tab on the dashboard).
+## Live
 
-## A better guess of tomorrow's reserve prices
+Day-ahead only since 13 Oct 2026, hands-off since 15 Nov 2026. Each plan is saved before the auction it is for.
+Days made afterwards are in their own files and starred on the page.
 
-The split day picks its capacity on yesterday's reserve prices. Two other guesses
-([reserve_forecast/RULES.md](reserve_forecast/RULES.md)), 415 days from 2 Oct 2025 to 25 Nov 2026, € a day:
+## Assumptions
 
-| Guess | € a day |
-|---|---|
-| Yesterday (now) | 606 |
-| Median of the last 7 days | 575 |
-| A small ridge model | 586 |
-| Knowing the real prices | 744 |
+- The battery takes the market price and doesn't move it.
+- Reserves pay the clearing price for capacity. Energy from activations isn't counted; the backtest has it as a range
+  ([backtest.py](backtest.py)).
+- Back at the charge it started with by midnight, at most one full cycle a day.
+- Left out: an aggregator's fee, Energinet's prequalification and the grid company's approval it waits on, bids that
+  don't clear.
 
-Neither beats yesterday. The median is off by less on aFRR and mFRR but smooths away the spikes that pay most. Both
-keep running live next to the split day.
+## Costs
 
-## Where the costs come from
-
-- Nord Pool fee: 0.055 €/MWh bought or sold ([fee schedule 2026](https://www.nordpoolgroup.com/4a7ad8/globalassets/trading-and-services/nord-pool-fee-schedule-2026-nordic-and-baltic-market.pdf)). The yearly fee is left out.
-- Wear: 20 €/MWh sold, my assumption. A system cost about $177/kWh in Europe in 2025 ([BNEF](https://www.energy-storage.news/?p=92133)). Over about 6,000 full cycles, also my assumption, that is about $30/MWh. Pricing wear per MWh in the plan is how [Modo Energy](https://ercotforecastdocs.modoenergy.com/docs/battery-degradation) does it.
-- Energinet's tariffs, left out: 11.5 øre/kWh charging, 1.03 øre/kWh discharging ([tariff catalogue 2026](https://www.energinet.dk/media/ikylsqle/energinets-tarifkatalog-2026.pdf)). It isn't clear a battery like this pays them. Local grid tariffs and taxes are left out.
-- DKK to EUR at 7.46.
+- Nord Pool fee: 0.055 €/MWh bought or sold ([fee schedule 2026](https://www.nordpoolgroup.com/4a7ad8/globalassets/trading-and-services/nord-pool-fee-schedule-2026-nordic-and-baltic-market.pdf)).
+- Wear: 20 €/MWh sold, my assumption. A system cost about $177/kWh in Europe in 2025 ([BNEF](https://www.energy-storage.news/?p=92133)); over about 6,000 full cycles that is about $30/MWh. Pricing wear per MWh is how [Modo Energy](https://ercotforecastdocs.modoenergy.com/docs/battery-degradation) does it.
+- No grid tariffs or taxes. DKK to EUR at 7.46.
 
 ## License
 
