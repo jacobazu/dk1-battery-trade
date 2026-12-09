@@ -254,11 +254,9 @@ days = split_days(caps) if caps is not None and len(caps) else {}
 
 # ---------------------------------------------------------------- overview
 
-ABOUT = {"day-ahead only": ("Day-ahead", "Buys cheap hours and sells dear ones on the day-ahead market, planned on my price "
-                                         "forecast."),
-         "energinet only": ("Reserves", "Held ready for Energinet all day, in the one reserve that paid most the day "
-                                        "before."),
-         "hands-off": ("Mix", "Held for Energinet hour by hour where that pays, and day-ahead trading in the rest.")}
+ABOUT = {"day-ahead only": ("Day-ahead", "Trades the day-ahead market on my price forecast."),
+         "energinet only": ("Reserves", "Held ready for Energinet in yesterday's best-paying reserve."),
+         "hands-off": ("Mix", "Reserves where they pay, day-ahead in the rest.")}
 
 
 def overview_tab(tabs):
@@ -278,14 +276,10 @@ def overview_tab(tabs):
                  f"<p>{line}</p></div><div class='n'><b>{eur(v.mean())}</b><span>a day</span></div>"
                  f"<div class='n'><b>{pct(share)}</b><span>of perfect foresight</span></div>"
                  f"<div class='spark'>{spark}</div></a>")
-    links = " ".join(f"<a href='#tab-t{list(tabs).index(t)}'>{t}</a>" for t in ["P&L", "Backtest", "Method"])
     return f"""<div class='intro'>
-<p>A simulated 1 MW / 2 MWh battery in western Denmark (DK1), run three ways on the same days. Each way decides
-only on what is known at the time and is paid the real prices. Paper trading, live since {LAUNCH:%d %b %Y}.</p>
+<p>A simulated 1 MW / 2 MWh battery in western Denmark, run three ways on the same days since {LAUNCH:%d %b %Y}.</p>
 </div>
-<div class='rows'>{rows}</div>
-<p class='note'>From {idx[0]:%d %b} to {idx[-1]:%d %b}, after fees and wear. Perfect foresight: the same way planned
-on the real prices of the day. More: {links}.</p>"""
+<div class='rows'>{rows}</div>"""
 
 
 # ---------------------------------------------------------------- tab 1: day-ahead
