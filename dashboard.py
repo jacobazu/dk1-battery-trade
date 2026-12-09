@@ -12,6 +12,8 @@ from battery import SETUP, battery_schedule
 from costs import FEE, WEAR, cost_of, costs
 from data import load_all, load_live, wide
 from opportunity.opportunity import PRODUCTS, plan
+from risk import error_matrix, error_scenarios, ewma_vol, has_history, tail_stats
+from risk_view import promise_strip, ticket, trade_chart
 
 ACCENT, GREEN, RED, TEAL = "#c0800c", "#15803d", "#b91c1c", "#1c7fb0"
 INK, GREY, LINE, GRID, BEIGE = "#1c1917", "#78716c", "#e7e5e4", "#f0ece8", "#d6d3d1"
@@ -113,9 +115,11 @@ def stats_table(rows):
 # ---------------------------------------------------------------- day-ahead only, live since 13 oct
 
 def trader_days():
-    """every day with a forecast: the day-ahead plan on the ensemble and what it earned"""
+    """every day with a forecast: the day-ahead plan on the ensemble, its risk and what it earned. risk: past days'
+    forecast errors, scaled by an ewma of their size, run through the plan (risk.py)"""
     fc = load_all()
-    dates = np.sort(fc["date"].unique())
+    dates, E = error_matrix(fc, "ensemble")
+    sig = ewma_vol(E)
     F, A = wide(fc, "ensemble"), wide(fc, "actual")
     rows = []
     for i, d in enumerate(dates):
@@ -126,9 +130,11 @@ def trader_days():
         cost = cost_of(q, COSTS)
         known = not np.isnan(a).any()
         qp = battery_schedule(a, costs=COSTS) if known else None
-        rows.append({"date": pd.Timestamp(d), "planned": f @ q - cost,
+        S = error_scenarios(dates, E, sig, i) if has_history(dates, E, i) else None
+        rows.append({"date": pd.Timestamp(d), "planned": f @ q - cost, "cost": cost,
+                     "floor": tail_stats(f @ q + S @ q - cost)["floor"] if S is not None else np.nan,
                      "earned": a @ q - cost if known else np.nan,
-                     "perfect": a @ qp - cost_of(qp, COSTS) if known else np.nan, "q": q, "f": f,
+                     "perfect": a @ qp - cost_of(qp, COSTS) if known else np.nan, "q": q, "f": f, "S": S,
                      "actual": a if known else None})
     return pd.DataFrame(rows)
 
@@ -251,32 +257,35 @@ def tomorrow_tab():
                 f"left out.</p>" if x["missing"] else "")
         parts.append(card(f"Hands-off, {d:%A %d %b}", big + day_chart(x) + note))
     nxt = tr.iloc[-1]
-    f, q = nxt["f"], np.where(np.abs(nxt["q"]) < 1e-6, 0, nxt["q"])
-    x, step = np.arange(24) + 0.5, np.arange(25)
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.6, 0.4], vertical_spacing=0.06)
-    fig.add_trace(go.Scatter(x=step, y=np.append(f, f[-1]), mode="lines", line=dict(color=INK, width=2, shape="hv"),
-                             name="Price forecast", hoverinfo="skip"), 1, 1)
-    fig.add_trace(go.Scatter(x=x, y=f, mode="markers", marker=dict(size=14, color="rgba(0,0,0,0)"), showlegend=False,
-                             hovertemplate="%{y:.0f} €/MWh<extra></extra>"), 1, 1)
-    if nxt["actual"] is not None:
-        fig.add_trace(go.Scatter(x=x, y=nxt["actual"], mode="markers", name="Real price",
+    f, q, S = nxt["f"], np.where(np.abs(nxt["q"]) < 1e-6, 0, nxt["q"]), nxt["S"]
+    fig, L = trade_chart(f, q, S, nxt["cost"], "ensemble", windows)
+    if nxt["actual"] is not None:   # once nord pool has published the day's prices, they go on top
+        fig.add_trace(go.Scatter(x=np.arange(24) + 0.5, y=nxt["actual"], mode="markers", name="Real price",
                                  marker=dict(size=7, color="#ffffff", line=dict(color=INK, width=1.8)),
-                                 hovertemplate="Real %{y:.0f} €/MWh<extra></extra>"), 1, 1)
-    fig.add_trace(go.Bar(x=x[q < 0], y=q[q < 0], marker=dict(color=TEAL), width=0.6, name="Buy",
-                         hovertemplate="Buy %{y:.2f} MWh<extra></extra>"), 2, 1)
-    fig.add_trace(go.Bar(x=x[q > 0], y=q[q > 0], marker=dict(color=ACCENT), width=0.6, name="Sell",
-                         hovertemplate="Sell %{y:.2f} MWh<extra></extra>"), 2, 1)
-    fig.add_trace(go.Scatter(x=step, y=battery_fill(q), mode="lines", line=dict(color=GREY, width=2), name="Stored",
-                             hovertemplate="Stored %{y:.2f} MWh<extra></extra>"), 2, 1)
-    fig.update_xaxes(range=[0, 24], **TICKS)
-    fig.update_yaxes(ticksuffix=" €", row=1, col=1)
-    fig.update_yaxes(ticksuffix=" MWh", range=[-1.2, 2.2], row=2, col=1)
+                                 hovertemplate="Real %{y:.0f} €/MWh<extra></extra>"), row=1, col=1)
+    fig.update_layout(legend=dict(y=-0.08))
+    risk_chart = style(fig, 440, top=30)
+    step = np.arange(25)
+    fill = go.Figure()
+    fill.add_trace(go.Bar(x=np.arange(24) + 0.5, y=q, marker=dict(color=np.where(q < 0, TEAL, ACCENT)), width=0.6,
+                          showlegend=False, hovertemplate="%{y:.2f} MWh<extra></extra>"))
+    fill.add_trace(go.Scatter(x=step, y=battery_fill(q), mode="lines", line=dict(color=GREY, width=2), name="Stored",
+                              hovertemplate="Stored %{y:.2f} MWh<extra></extra>"))
+    fill.update_xaxes(range=[0, 24], **TICKS)
+    fill.update_yaxes(ticksuffix=" MWh", range=[-1.2, 2.2])
+    loss = float((L["profit"] < 0).mean())
     earned = (f"<div><span>at the real prices</span><b style='color:{GREEN if nxt['earned'] >= 0 else RED}'>"
               f"{eur(nxt['earned'])}</b></div>" if not pd.isna(nxt["earned"]) else "")
-    big = (f"<div class='big'><div><span>planned</span><b>{eur(nxt['planned'])}</b></div>"
-           f"<div><span>buy</span><b>{hours(windows(q < 0))}</b></div><div><span>sell</span><b>{hours(windows(q > 0))}</b></div>"
-           f"{earned}</div>")
-    parts.append(card(f"Day-ahead only, {nxt['date']:%A %d %b}", big + style(fig, 420)))
+    recent = tr_live.tail(30).rename(columns={"planned": "expected", "earned": "realized"})
+    k = int((recent["realized"] < recent["floor"]).sum())
+    big = (f"<div class='big'><div><span>expected</span><b>{eur(nxt['planned'])}</b></div>"
+           f"<div><span>bad day (1 in 20)</span><b style='color:{RED}'>{eur(nxt['floor'])}</b></div>"
+           f"<div><span>chance of a loss</span><b>{'<1%' if loss < 0.005 else f'{loss:.0%}'}</b></div>{earned}"
+           f"<div class='strip'><span>last {len(recent)} days, {k} below the bad day</span>{promise_strip(recent)}</div>"
+           f"</div>")
+    parts.append(card(f"Day-ahead only, {nxt['date']:%A %d %b}", big
+                      + f"<div class='grid2 wide'><div>{risk_chart}{style(fill, 200)}</div>"
+                        f"<div>{card('Order ticket', ticket(f, q, L, nxt['cost'], hours, windows))}</div></div>"))
     return "".join(parts)
 
 
@@ -321,6 +330,7 @@ def track_tab():
 {kpi("Hands-off", eur(s_ho['a day']) if s_ho else "–", f"a day, {s_ho['days']} days" if s_ho else "", COL["hands-off"])}
 {kpi("Day-ahead only", eur(s_tr['a day']), f"a day, {s_tr['days']} days", COL["day-ahead only"])}
 {kpi("Day-ahead only, of perfect foresight", pct(share), f"backtest {pct(tr_bt['earned'].sum() / tr_bt['perfect'].sum())}", GREY)}
+{kpi("Day-ahead only, below its bad day", f"{int((tr_live['earned'] < tr_live['floor']).sum())} of {len(tr_live)}", "aim 1 in 20", RED)}
 </div>
 {card("Added up, after fees and wear", cum_chart)}
 {card("Each strategy", stats_table(rows))}
@@ -421,6 +431,8 @@ day-ahead buying and selling in the power and charge left.</td></tr>
 <tr><td>12:00</td><td>Day-ahead auction.</td></tr>
 <tr><td>The day</td><td>Paid the real day-ahead and reserve prices.</td></tr>
 </table>
+<p>Risk of the day-ahead plan: past days' forecast errors, scaled by how large they have been lately, run
+through the plan. The bad day is the worst 1 in 20 of those.</p>
 <p>Costs: Nord Pool's fee, {FEE} €/MWh bought or sold, and wear, {WEAR:.0f} €/MWh sold (an assumption). No grid
 tariffs or taxes.</p>
 <p>Assumptions: the battery takes the market price and doesn't move it. Reserves pay the clearing price for capacity;
@@ -474,7 +486,21 @@ def render(tabs):
   .pill {{ font-size: 14px; margin: 0 0 16px; }}
   .pill.red {{ color: #991b1b; }}
   .dot {{ display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }}
-  @media (max-width: 900px) {{ .grid2 {{ grid-template-columns: 1fr; }} header .links {{ margin-left: 0; }} }}
+  .grid2.wide {{ grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }}
+  .big .strip {{ margin-left: auto; }}
+  .big .strip span {{ font-size: 13px; }}
+  .ticket .order {{ padding: 10px 0; border-bottom: 1px solid {LINE}; }}
+  .ticket .sub {{ color: {GREY}; font-size: 13px; }}
+  .rbar {{ position: relative; height: 24px; margin-top: 2px; }}
+  .rbar .rr {{ position: absolute; top: 8px; height: 10px; border-radius: 5px; }}
+  .rbar .rm {{ position: absolute; top: 6px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+              border: 2px solid #ffffff; }}
+  .rbar .rbad {{ position: absolute; top: 8px; height: 10px; width: 3%; border-radius: 5px; background: {RED}; }}
+  .rbar .rl {{ position: absolute; top: 4px; font-size: 12px; color: {GREY}; white-space: nowrap; }}
+  .key {{ color: {GREY}; font-size: 12px; margin-top: 10px; display: flex; align-items: center; gap: 6px; }}
+  .key .kd {{ width: 9px; height: 9px; border-radius: 50%; display: inline-block; }}
+  .key .kb {{ width: 22px; height: 6px; border-radius: 3px; background: #e7e5e4; display: inline-block; margin-left: 8px; }}
+  @media (max-width: 900px) {{ .grid2, .grid2.wide {{ grid-template-columns: 1fr; }} header .links {{ margin-left: 0; }} }}
   table {{ border-collapse: collapse; width: 100%; font-size: 14px; }}
   th, td {{ text-align: left; padding: 7px 8px 7px 0; border-bottom: 1px solid {LINE}; vertical-align: top; }}
   th {{ color: {GREY}; font-weight: 500; font-size: 13px; }}
