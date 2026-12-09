@@ -465,8 +465,14 @@ company's approval it waits on, bids that don't clear.</p>
 Code: <a href="{REPO}">Codeberg</a>.</p>""")
 
 
+RIGHT = ("Backtest", "Method")
+
+
 def render(tabs):
-    nav = "".join(f"<button data-tab='t{i}'{' class=active' if i == 0 else ''}>{k}</button>" for i, k in enumerate(tabs))
+    # the strategies on the left, backtest and method far right
+    btn = lambda i, k: f"<button data-tab='t{i}'{' class=active' if i == 0 else ''}>{k}</button>"
+    nav = "".join(btn(i, k) for i, k in enumerate(tabs) if k not in RIGHT)
+    nav_right = "".join(btn(i, k) for i, k in enumerate(tabs) if k in RIGHT)
     panes = "".join(f"<section id='t{i}'{' class=active' if i == 0 else ''}>{v}</section>" for i, v in enumerate(tabs.values()))
     now = datetime.now(timezone.utc)
     return f"""<!doctype html>
@@ -487,7 +493,8 @@ def render(tabs):
                padding: 0 0 10px; margin-bottom: -1px; cursor: pointer; }}
   nav button:hover {{ color: {INK}; }}
   nav button.active {{ color: {INK}; border-bottom-color: {INK}; }}
-  header .links {{ margin-left: auto; font-size: 14px; display: flex; align-items: center; gap: 18px; padding-bottom: 11px; }}
+  nav.right {{ margin-left: auto; }}
+  header .links {{ font-size: 14px; display: flex; align-items: center; gap: 18px; padding-bottom: 11px; }}
   header .links a {{ color: {GREY}; text-decoration: none; }}
   header .links a:hover {{ color: {INK}; }}
   header .links svg {{ display: block; fill: {GREY}; }}
@@ -511,7 +518,7 @@ def render(tabs):
   .dot {{ display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }}
   .big .strip {{ margin-left: auto; }}
   .big .strip span {{ font-size: 13px; }}
-  @media (max-width: 900px) {{ .grid2 {{ grid-template-columns: 1fr; }} header .links {{ margin-left: 0; }} }}
+  @media (max-width: 900px) {{ .grid2 {{ grid-template-columns: 1fr; }} nav.right {{ margin-left: 0; }} }}
   table {{ border-collapse: collapse; width: 100%; font-size: 14px; }}
   th, td {{ text-align: left; padding: 7px 8px 7px 0; border-bottom: 1px solid {LINE}; vertical-align: top; }}
   th {{ color: {GREY}; font-weight: 500; font-size: 13px; }}
@@ -525,7 +532,7 @@ def render(tabs):
 </style>
 </head>
 <body>
-<header><h1>DK1 battery</h1><nav>{nav}</nav>
+<header><h1>DK1 battery</h1><nav>{nav}</nav><nav class="right">{nav_right}</nav>
 <span class="links"><a href="https://jacobq.dk/">jacobq.dk</a><a href="{REPO}" aria-label="Codeberg">{CODE_ICON}</a></span></header>
 <main>{panes}</main>
 <footer>Updated {now:%d %b %Y %H:%M} UTC</footer>
