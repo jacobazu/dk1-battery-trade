@@ -120,6 +120,7 @@ def trader_days():
     """every day with a forecast: the day-ahead plan on the ensemble, its risk and what it earned. risk: past days'
     forecast errors, scaled by an ewma of their size, run through the plan (risk.py)"""
     fc = load_all()
+    source = fc.groupby("date")["source"].first()
     dates, E = error_matrix(fc, "ensemble")
     sig = ewma_vol(E)
     F, A = wide(fc, "ensemble"), wide(fc, "actual")
@@ -137,7 +138,8 @@ def trader_days():
                      "floor": tail_stats(f @ q + S @ q - cost)["floor"] if S is not None else np.nan,
                      "earned": a @ q - cost if known else np.nan,
                      "perfect": a @ qp - cost_of(qp, COSTS) if known else np.nan, "q": q, "f": f, "S": S,
-                     "actual": a if known else None})
+                     "actual": a if known else None,
+                     "kind": "backfill" if source.get(pd.Timestamp(d)) == "backfill" else "live"})
     return pd.DataFrame(rows)
 
 
@@ -219,7 +221,7 @@ def days_strip(days, paid):
         parts = np.column_stack([x["cap"], np.clip(q, 0, None), np.clip(-q, 0, None)])
         top = np.where(parts.max(axis=1) < 0.05, 5, parts.argmax(axis=1))
         s = paid.get(d)
-        names.append(f"{d:%a %d %b}{' *' if x['backfill'] else ''}   " + (eur(s) if s is not None else "not paid yet"))
+        names.append(f"{d:%a %d %b}   " + (eur(s) if s is not None else "not paid yet"))
         z.append(top.tolist())
         txt.append([", ".join(f"{k} {v:.2f}" for k, v in zip(keys[:5], parts[h]) if v >= 0.01) or "idle" for h in range(24)])
     n = len(keys)
@@ -337,11 +339,9 @@ def reserves_tab():
                         "all day the day before.</p>"))
 
     if len(sc):
-        star = (sc["kind"] == "backfill").to_numpy()
         fig = go.Figure(go.Scatter(x=[sc["date"].min() - DAY] + list(sc["date"]), y=[0] + list(sc["paid"].cumsum()),
                                    mode="lines+markers", name="Reserves only", line=dict(color=COL["energinet only"], width=2.5),
-                                   marker=dict(symbol=["circle"] + ["star" if x else "circle" for x in star],
-                                               size=[5] + [9 if x else 5 for x in star]),
+                                   marker=dict(size=5),
                                    hovertemplate="%{y:,.0f} €"))
         da = tr_live.set_index("date")["earned"].reindex(sc["date"])
         fig.add_trace(go.Scatter(x=[sc["date"].min() - DAY] + list(sc["date"]), y=[0] + list(da.fillna(0).cumsum()),
@@ -362,18 +362,23 @@ def reserves_tab():
         if len(lv):
             rows.append((f"Live, since {lv['date'].min():%d %b}", COL["energinet only"], stats(lv.set_index("date")["paid"]), np.nan))
         if len(bf):
-            rows.append(("Made afterwards *", BEIGE, stats(bf.set_index("date")["paid"]), np.nan))
+            rows.append(("Made afterwards", BEIGE, stats(bf.set_index("date")["paid"]), np.nan))
         s_lv = stats(lv.set_index("date")["paid"]) if len(lv) else None
         parts.append(f"""<div class='kpis'>
 {kpi(f"Live since {lv['date'].min():%d %b}" if len(lv) else "Live", eur(s_lv['total']) if s_lv else "–",
      f"{eur(s_lv['a day'])} a day, {s_lv['days']} days" if s_lv else f"first live day {ch['date'].max() + DAY:%d %b}", COL["energinet only"])}
-{kpi("Made afterwards *", eur(bf['paid'].mean()) if len(bf) else "–", f"a day, {len(bf)} days", GREY)}
+{kpi("Made afterwards", eur(bf['paid'].mean()) if len(bf) else "–", f"a day, {len(bf)} days", GREY)}
 </div>""")
+        held = {}
+        for r in ch.itertuples():
+            cap = np.zeros((24, 3)); cap[:, PRODUCTS.index(r.reserve)] = 1
+            held[r.date] = {"cap": cap, "q": None, "backfill": r.kind == "backfill"}
+        parts.insert(1, card("What the battery did, every day", days_strip(held, dict(zip(sc["date"], sc["paid"])))))
         parts.append(card("Track record, added up", style(fig, 340)))
         parts.append(card("Each day, by the reserve held", style(bars, 260)))
         parts.append(card("Live and made afterwards", stats_table(rows, share=False)))
-    parts.append(NOTE.format(" Paid the capacity price only; energy from activations isn't counted. * Made afterwards "
-                             "from what was known each morning, kept in its own file."))
+    parts.append(NOTE.format(" Paid the capacity price only; energy from activations isn't counted. Days made "
+                             "afterwards use only what was known each morning and are kept in their own file."))
     return "".join(parts)
 
 
@@ -394,16 +399,15 @@ def mix_tab():
         note = (f"<p class='note'>Energinet published no {x['missing']} prices that morning, so {x['missing']} was "
                 f"left out.</p>" if x["missing"] else "")
         parts.append(card(f"Plan for {d:%A %d %b}", big + day_chart(x) + note))
+        paid = dict(zip(scored["date"], scored["split day"])) if scored is not None else {}
+        parts.append(card("What the battery did, every day", days_strip(days, paid)))
 
     if len(ho_bf) or len(ho_live):
-        # one line, a star on each day made afterwards
         allh = pd.concat([ho_bf, ho_live]).sort_values("date")
-        star = (allh["kind"] == "backfill").to_numpy()
         fig = go.Figure(go.Scatter(x=[allh["date"].min() - DAY] + list(allh["date"]),
                                    y=[0] + list(allh["split day"].cumsum()), mode="lines+markers",
                                    name="Mix", line=dict(color=COL["hands-off"], width=2.5),
-                                   marker=dict(symbol=["circle"] + ["star" if s else "circle" for s in star],
-                                               size=[5] + [9 if s else 5 for s in star]),
+                                   marker=dict(size=5),
                                    hovertemplate="%{y:,.0f} €"))
         fig.add_trace(go.Scatter(x=[allh["date"].min() - DAY] + list(allh["date"]),
                                  y=[0] + list(allh["day-ahead only"].cumsum()), mode="lines",
@@ -416,7 +420,7 @@ def mix_tab():
         if s_ho:
             rows.append((f"Live, since {ho_live['date'].min():%d %b}", COL["hands-off"], s_ho, np.nan))
         if len(ho_bf):
-            rows.append(("Made afterwards *", BEIGE, stats(ho_bf.set_index("date")["split day"]), np.nan))
+            rows.append(("Made afterwards", BEIGE, stats(ho_bf.set_index("date")["split day"]), np.nan))
         if s_ho:
             parts.append(f"""<div class='kpis'>
 {kpi(f"Since {ho_live['date'].min():%d %b}", eur(s_ho['total']), f"{eur(s_ho['a day'])} a day, {s_ho['days']} days", COL["hands-off"])}
@@ -425,13 +429,55 @@ def mix_tab():
 </div>""")
         parts.append(card("Track record, added up after fees and wear", style(fig, 340)))
         parts.append(card("Live and made afterwards", stats_table(rows, share=False)))
-    if days:
-        paid = dict(zip(scored["date"], scored["split day"])) if scored is not None else {}
-        parts.append(card("Every day so far", days_strip(days, paid)))
     parts.append(NOTE.format(" Capacity is chosen before Energinet's 07:30 auctions on what is known then; day-ahead "
-                             "is planned on the price forecast in what is left. * Made afterwards from what was "
-                             "known each morning, kept in its own file."))
+                             "is planned on the price forecast in what is left. Days made afterwards use only what "
+                             "was known each morning and are kept in their own file."))
     return "".join(parts)
+
+
+# ---------------------------------------------------------------- tab 4: p&l
+
+def pnl_tab():
+    """the three strategies' p&l over the same days, one at a time"""
+    sc = read_pair("reserves_only", "live_scored")
+    series = {"day-ahead only": tr_live.set_index("date")["earned"],
+              "energinet only": sc.set_index("date")["paid"] if len(sc) else pd.Series(dtype=float),
+              "hands-off": scored.set_index("date")["split day"] if scored is not None else pd.Series(dtype=float)}
+    end = min(x.index.max() for x in series.values() if len(x))
+    idx = pd.date_range(LAUNCH, end)
+    series = {k: x.reindex(idx) for k, x in series.items()}
+    picker = "".join(f"<button data-pnl='{i}'{' class=active' if i == 0 else ''}>{NAME[k]}</button>"
+                     for i, k in enumerate(series))
+    views = ""
+    for i, (k, v) in enumerate(series.items()):
+        st = stats(v)
+        fig = go.Figure(go.Scatter(x=[idx[0] - DAY] + list(idx), y=[0] + list(v.fillna(0).cumsum()), mode="lines+markers",
+                                   line=dict(color=COL[k], width=2.5), marker=dict(size=5), showlegend=False,
+                                   hovertemplate="%{y:,.0f} €<extra></extra>"))
+        fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
+        fig.update_xaxes(tickformat="%d %b")
+        bars = go.Figure(go.Bar(x=idx, y=v, marker_color=np.where(v.fillna(0) < 0, RED, COL[k]), width=0.7 * 864e5,
+                                hovertemplate="%{x|%a %d %b}: %{y:,.0f} €<extra></extra>"))
+        bars.update_yaxes(ticksuffix=" €")
+        bars.update_xaxes(tickformat="%d %b")
+        m = v.groupby(v.index.to_period("M"))
+        months = "".join(f"<tr><td>{p.strftime('%b %Y')}</td><td class='n'>{int(g.notna().sum())}</td><td class='n'>{eur(g.sum())}</td>"
+                         f"<td class='n'>{eur(g.mean())}</td><td class='n'>{eur(g.max())}</td><td class='n'>{eur(g.min())}</td></tr>"
+                         for p, g in m)
+        views += f"""<div class='pv'{'' if i == 0 else ' hidden'} data-pnl='{i}'>
+<div class='kpis'>
+{kpi("In total", eur(st['total']), f"{st['days']} days, {idx[0]:%d %b} to {idx[-1]:%d %b}", COL[k])}
+{kpi("A day", eur(st['a day']), f"best {eur(v.max())}, worst {eur(v.min())}", GREY)}
+{kpi("Days with a profit", pct(st['profit days']), f"deepest drawdown {eur(st['drawdown'])}", GREY)}
+</div>
+{card("Added up", style(fig, 320))}
+{card("Each day", style(bars, 240))}
+{card("By month", "<table><tr><th>Month</th><th class='n'>Days</th><th class='n'>In total</th><th class='n'>A day</th>"
+      f"<th class='n'>Best day</th><th class='n'>Worst day</th></tr>{months}</table>")}
+</div>"""
+    return f"""<div class='picker'>{picker}</div>{views}
+{NOTE.format(" After fees and wear. Every strategy on the same days; days made afterwards use only what was known "
+             "each morning and are kept in their own files.")}"""
 
 
 # ---------------------------------------------------------------- tab 3: backtest
@@ -594,6 +640,10 @@ def render(tabs):
   .big b {{ font-size: 26px; font-weight: 400; font-variant-numeric: tabular-nums; line-height: 1.15; }}
   .pill {{ font-size: 14px; margin: 0 0 16px; }}
   .pill.red {{ color: #991b1b; }}
+  .picker {{ display: flex; gap: 0 22px; margin: 0 0 26px; font-size: 15px; }}
+  .picker button {{ font: 15px {FONT}; color: {GREY}; background: none; border: 0; padding: 0; cursor: pointer; }}
+  .picker button:hover {{ color: {INK}; }}
+  .picker button.active {{ color: {INK}; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }}
   .dot {{ display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }}
   .big .strip {{ margin-left: auto; }}
   .big .strip span {{ font-size: 13px; }}
@@ -639,6 +689,12 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {{
   document.getElementById(b.dataset.tab).classList.add("active");
   resize();
 }});
+// p&l: one strategy at a time
+document.querySelectorAll(".picker button").forEach(b => b.onclick = () => {{
+  document.querySelectorAll(".picker button").forEach(e => e.classList.toggle("active", e === b));
+  document.querySelectorAll(".pv").forEach(v => v.hidden = v.dataset.pnl !== b.dataset.pnl);
+  document.querySelectorAll(".pv:not([hidden]) .plotly-graph-div").forEach(g => Plotly.Plots.resize(g));
+}});
 hashTab();
 resize();
 </script>
@@ -648,7 +704,7 @@ resize();
 
 
 Path("docs").mkdir(exist_ok=True)
-Path("docs/index.html").write_text(render({"Day-ahead": dayahead_tab(), "Reserves": reserves_tab(), "Mix": mix_tab(),
+Path("docs/index.html").write_text(render({"Day-ahead": dayahead_tab(), "Reserves": reserves_tab(), "Mix": mix_tab(), "P&L": pnl_tab(),
                                            "Backtest": backtest_tab(), "Method": method_tab()}), encoding="utf-8")
 Path("docs/backtest.html").unlink(missing_ok=True)
 print(f"docs/index.html: day-ahead {len(tr_live)} live days, hands-off {len(ho_live)} live days, next plan {latest:%d %b %Y}")
@@ -658,6 +714,7 @@ nxt = tr.iloc[-1]
 planned = nxt["date"] == latest and pd.isna(nxt["earned"])
 qn = np.where(np.abs(nxt["q"]) < 1e-6, 0, nxt["q"])
 position = f"Buy {hours(windows(qn < 0))}, sell {hours(windows(qn > 0))}" if (qn != 0).any() else "No trade"
+tr_live = tr_live[tr_live["kind"] == "live"]
 share_live = tr_live["earned"].sum() / tr_live["perfect"].sum()
 share_bt = tr_bt["earned"].sum() / tr_bt["perfect"].sum()
 desk = {

@@ -44,9 +44,10 @@ def live_prices():
     return p.groupby(["date", "hour"], as_index=False)["price"].mean()  # autumn dst: average the double hour
 
 
-def load_live(after):
-    """Live forecasts after `after`, with actual prices where known."""
-    lv = pd.read_csv(REPO + "forecasts/forecasts_live.csv", parse_dates=["date"])
+def load_live(after, file="forecasts_live.csv"):
+    """Live forecasts after `after`, with actual prices where known. file="forecasts_backfill.csv": the price
+    repo's days made afterwards"""
+    lv = pd.read_csv(REPO + "forecasts/" + file, parse_dates=["date"])
     lv = lv[lv["date"] > after].drop_duplicates(["date", "hour"], keep="last")
     lv["ensemble"] = lv[PARTS].mean(axis=1)
     lv = lv.dropna(subset=["ensemble"]).groupby("date").filter(lambda d: len(d) == 24)
@@ -58,7 +59,12 @@ def load_all():
     """Backtest and live days together, sorted, with a source column."""
     bt = load_backtest().assign(source="backtest")
     live = load_live(bt["date"].max()).assign(source="live")
-    return pd.concat([bt, live]).sort_values(["date", "hour"]).reset_index(drop=True)
+    try:   # days the live file doesn't have, made afterwards in the price repo
+        bf = load_live(bt["date"].max(), "forecasts_backfill.csv")
+        bf = bf[~bf["date"].isin(set(live["date"]))].assign(source="backfill")
+    except (FileNotFoundError, OSError):
+        bf = live.iloc[:0]
+    return pd.concat([bt, live, bf]).sort_values(["date", "hour"]).reset_index(drop=True)
 
 
 def wide(fc, col):
