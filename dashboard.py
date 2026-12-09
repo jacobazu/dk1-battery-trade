@@ -252,6 +252,42 @@ def days_strip(days, paid):
 days = split_days(caps) if caps is not None and len(caps) else {}
 
 
+# ---------------------------------------------------------------- overview
+
+ABOUT = {"day-ahead only": ("Day-ahead", "Buys cheap hours and sells dear ones on the day-ahead market, planned on my price "
+                                         "forecast."),
+         "energinet only": ("Reserves", "Held ready for Energinet all day, in the one reserve that paid most the day "
+                                        "before."),
+         "hands-off": ("Mix", "Held for Energinet hour by hour where that pays, and day-ahead trading in the rest.")}
+
+
+def overview_tab(tabs):
+    series, idx, pf = live_series()
+    rows = ""
+    for k, (tab, line) in ABOUT.items():
+        v = series[k]
+        best = pf[k] if k in pf else pd.Series(np.nan, index=idx)
+        both = v.notna() & best.notna()
+        share = v[both].sum() / best[both].sum() if both.any() else np.nan
+        fig = go.Figure(go.Scatter(x=idx, y=v.fillna(0).cumsum(), mode="lines", line=dict(color=COL[k], width=2),
+                                   hoverinfo="skip"))
+        fig.update_xaxes(visible=False)
+        fig.update_yaxes(visible=False, rangemode="tozero")
+        spark = style(fig, 60, top=4, hover=False)
+        rows += (f"<a class='row' href='#tab-t{list(tabs).index(tab)}'><div><b style='color:{COL[k]}'>{NAME[k]}</b>"
+                 f"<p>{line}</p></div><div class='n'><b>{eur(v.mean())}</b><span>a day</span></div>"
+                 f"<div class='n'><b>{pct(share)}</b><span>of perfect foresight</span></div>"
+                 f"<div class='spark'>{spark}</div></a>")
+    links = " ".join(f"<a href='#tab-t{list(tabs).index(t)}'>{t}</a>" for t in ["P&L", "Backtest", "Method"])
+    return f"""<div class='intro'>
+<p>A simulated 1 MW / 2 MWh battery in western Denmark (DK1), run three ways on the same days. Each way decides
+only on what is known at the time and is paid the real prices. Paper trading, live since {LAUNCH:%d %b %Y}.</p>
+</div>
+<div class='rows'>{rows}</div>
+<p class='note'>From {idx[0]:%d %b} to {idx[-1]:%d %b}, after fees and wear. Perfect foresight: the same way planned
+on the real prices of the day. More: {links}.</p>"""
+
+
 # ---------------------------------------------------------------- tab 1: day-ahead
 
 DAY = pd.Timedelta(days=1)
@@ -451,8 +487,8 @@ def mix_tab():
 
 # ---------------------------------------------------------------- tab 4: p&l
 
-def pnl_tab():
-    """the three strategies' p&l over the same days, one at a time"""
+def live_series():
+    """the three strategies' daily p&l over the same days from 13 oct, and each one's perfect foresight"""
     sc = read_pair("reserves_only", "live_scored")
     series = {"day-ahead only": tr_live.set_index("date")["earned"],
               "energinet only": sc.set_index("date")["paid"] if len(sc) else pd.Series(dtype=float),
@@ -460,8 +496,16 @@ def pnl_tab():
     end = min(x.index.max() for x in series.values() if len(x))
     idx = pd.date_range(LAUNCH, end)
     series = {k: x.reindex(idx) for k, x in series.items()}
-    pf = pd.read_csv("results/perfect_live.csv", parse_dates=["date"]).set_index("date").reindex(idx)         if Path("results/perfect_live.csv").exists() else pd.DataFrame(index=idx)
+    pf = pd.DataFrame(index=idx)
+    if Path("results/perfect_live.csv").exists():
+        pf = pd.read_csv("results/perfect_live.csv", parse_dates=["date"]).set_index("date").reindex(idx)
     pf = pf.rename(columns={"reserves only": "energinet only", "mix": "hands-off"})
+    return series, idx, pf
+
+
+def pnl_tab():
+    """the three strategies' p&l over the same days, one at a time"""
+    series, idx, pf = live_series()
     picker = "".join(f"<button data-pnl='{i}'{' class=active' if i == 0 else ''}>{NAME[k]}</button>"
                      for i, k in enumerate(series))
     views = ""
@@ -666,6 +710,16 @@ def render(tabs):
   .picker button {{ font: 15px {FONT}; color: {GREY}; background: none; border: 0; padding: 0; cursor: pointer; }}
   .picker button:hover {{ color: {INK}; }}
   .picker button.active {{ color: {INK}; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }}
+  .intro p {{ font-size: 17px; color: {INK}; max-width: 70ch; margin: 4px 0 28px; }}
+  .rows {{ border-top: 1px solid {LINE}; margin: 0 0 20px; }}
+  .row {{ display: grid; grid-template-columns: minmax(0, 3fr) 120px 150px minmax(0, 2fr); gap: 0 28px; align-items: center;
+         padding: 14px 0; border-bottom: 1px solid {LINE}; color: {INK}; text-decoration: none; }}
+  .row:hover {{ background: #fafaf9; }}
+  .row b {{ font-size: 17px; font-weight: 600; }}
+  .row p {{ margin: 2px 0 0; font-size: 14px; color: {GREY}; }}
+  .row .n b {{ display: block; font-size: 22px; font-weight: 400; }}
+  .row .n span {{ font-size: 13px; color: {GREY}; }}
+  @media (max-width: 700px) {{ .row {{ grid-template-columns: 1fr 1fr; }} .row > div:first-child {{ grid-column: 1 / -1; }} }}
   .dot {{ display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }}
   .big .strip {{ margin-left: auto; }}
   .big .strip span {{ font-size: 13px; }}
@@ -705,6 +759,7 @@ const hashTab = () => {{
   if (b && location.hash.startsWith("#tab-")) b.click();
 }};
 window.addEventListener("hashchange", hashTab);
+document.querySelectorAll("a[href^='#tab-']").forEach(a => a.addEventListener("click", () => setTimeout(hashTab, 0)));
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {{
   document.querySelectorAll("nav button, section").forEach(e => e.classList.remove("active"));
   b.classList.add("active");
@@ -726,7 +781,9 @@ resize();
 
 
 Path("docs").mkdir(exist_ok=True)
-Path("docs/index.html").write_text(render({"Day-ahead": dayahead_tab(), "Reserves": reserves_tab(), "Mix": mix_tab(), "P&L": pnl_tab(),
+NAMES = ["Overview", "Day-ahead", "Reserves", "Mix", "P&L", "Backtest", "Method"]
+Path("docs/index.html").write_text(render({"Overview": overview_tab(NAMES), "Day-ahead": dayahead_tab(), "Reserves": reserves_tab(),
+                                           "Mix": mix_tab(), "P&L": pnl_tab(),
                                            "Backtest": backtest_tab(), "Method": method_tab()}), encoding="utf-8")
 Path("docs/backtest.html").unlink(missing_ok=True)
 print(f"docs/index.html: day-ahead {len(tr_live)} live days, hands-off {len(ho_live)} live days, next plan {latest:%d %b %Y}")
