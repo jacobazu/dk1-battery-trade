@@ -1,4 +1,4 @@
-"""Risk of a plan in pictures: the trade's densities, the order ticket and a strip of the last days."""
+"""Risk of a plan in pictures: the trade's densities and a strip of the last days."""
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -124,31 +124,3 @@ def trade_chart(f, q, S, cost, label, windows):
     fig.update_annotations(selector=dict(text="Price, €/MWh"), font=dict(size=12, color=GREY))
     fig.update_annotations(selector=dict(text="Profit kept, €"), font=dict(size=12, color=GREY))
     return fig, L
-
-
-def ticket(f, q, L, cost, hours_of, windows):
-    """Order ticket: each order around what we expect, on one shared scale of how far it can move."""
-    rows = []
-    if L["buy_mwh"] > 0:
-        rows.append(("Buy", hours_of(windows(q < 0)), L["buy_mwh"], L["paid"], TEAL, "costs", "high"))
-    if L["sell_mwh"] > 0:
-        rows.append(("Sell", hours_of(windows(q > 0)), L["sell_mwh"], L["got"], ACCENT, "earns", "low"))
-    rows.append(("Profit kept", f"after {cost:.0f} € fees and wear", None, L["profit"], GREEN, "keeps", "low"))
-    qs = [(np.percentile(v, 5), v.mean(), np.percentile(v, 95)) for *_, v, _, _, _ in rows]
-    reach = max(max(m - a, c - m) for a, m, c in qs) * 1.35  # room for the numbers at the ends
-    pos = lambda d: 50 + d / reach * 50  # distance from expected, in % of the bar
-    out = ""
-    for (name, when, mwh, v, colour, verb, bad), (a, m, c) in zip(rows, qs):
-        bad_end = (f"<span class='rbad' style='left:{pos(c - m) - 3:.1f}%'></span>" if bad == "high" else
-                   f"<span class='rbad' style='left:{pos(a - m):.1f}%'></span>")
-        out += (f"<div class='order'><div><b style='color:{colour}'>{name}</b> <span class='sub'>{when}"
-                f"{f', {mwh:.1f} MWh' if mwh else ''}</span></div>"
-                f"<div class='sub'>{verb} about <b>{m:,.0f} €</b></div>"
-                f"<div class='rbar'><span class='rr' style='left:{pos(a - m):.1f}%;width:{pos(c - m) - pos(a - m):.1f}%;"
-                f"background:{_rgba(colour, 0.35)}'></span>{bad_end}<span class='rm' style='left:50%;"
-                f"background:{colour}'></span>"
-                f"<span class='rl' style='right:{100 - pos(a - m) + 1:.1f}%'>{a:,.0f}</span>"
-                f"<span class='rl' style='left:{pos(c - m) + 1:.1f}%'>{c:,.0f}</span></div></div>")
-    key = (f"<div class='key'><span class='kd' style='background:{INK}'></span>expected <span class='kb'></span>9 in 10 "
-           f"<span class='kd' style='background:{RED}'></span>bad side</div>")
-    return f"<div class='ticket'>{out}</div>{key}"

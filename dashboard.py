@@ -13,7 +13,7 @@ from costs import FEE, WEAR, cost_of, costs
 from data import load_all, load_live, wide
 from opportunity.opportunity import PRODUCTS, plan
 from risk import error_matrix, error_scenarios, ewma_vol, has_history, tail_stats
-from risk_view import promise_strip, ticket, trade_chart
+from risk_view import promise_strip, trade_chart
 
 ACCENT, GREEN, RED, TEAL = "#c0800c", "#15803d", "#b91c1c", "#1c7fb0"
 INK, GREY, LINE, GRID, BEIGE = "#1c1917", "#78716c", "#e7e5e4", "#f0ece8", "#d6d3d1"
@@ -283,9 +283,7 @@ def tomorrow_tab():
            f"<div><span>chance of a loss</span><b>{'<1%' if loss < 0.005 else f'{loss:.0%}'}</b></div>{earned}"
            f"<div class='strip'><span>last {len(recent)} days, {k} below the bad day</span>{promise_strip(recent)}</div>"
            f"</div>")
-    parts.append(card(f"Day-ahead only, {nxt['date']:%A %d %b}", big
-                      + f"<div class='grid2 wide'><div>{risk_chart}{style(fill, 200)}</div>"
-                        f"<div>{card('Order ticket', ticket(f, q, L, nxt['cost'], hours, windows))}</div></div>"))
+    parts.append(card(f"Day-ahead only, {nxt['date']:%A %d %b}", big + risk_chart + style(fill, 200)))
     return "".join(parts)
 
 
@@ -486,21 +484,9 @@ def render(tabs):
   .pill {{ font-size: 14px; margin: 0 0 16px; }}
   .pill.red {{ color: #991b1b; }}
   .dot {{ display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }}
-  .grid2.wide {{ grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }}
   .big .strip {{ margin-left: auto; }}
   .big .strip span {{ font-size: 13px; }}
-  .ticket .order {{ padding: 10px 0; border-bottom: 1px solid {LINE}; }}
-  .ticket .sub {{ color: {GREY}; font-size: 13px; }}
-  .rbar {{ position: relative; height: 24px; margin-top: 2px; }}
-  .rbar .rr {{ position: absolute; top: 8px; height: 10px; border-radius: 5px; }}
-  .rbar .rm {{ position: absolute; top: 6px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
-              border: 2px solid #ffffff; }}
-  .rbar .rbad {{ position: absolute; top: 8px; height: 10px; width: 3%; border-radius: 5px; background: {RED}; }}
-  .rbar .rl {{ position: absolute; top: 4px; font-size: 12px; color: {GREY}; white-space: nowrap; }}
-  .key {{ color: {GREY}; font-size: 12px; margin-top: 10px; display: flex; align-items: center; gap: 6px; }}
-  .key .kd {{ width: 9px; height: 9px; border-radius: 50%; display: inline-block; }}
-  .key .kb {{ width: 22px; height: 6px; border-radius: 3px; background: #e7e5e4; display: inline-block; margin-left: 8px; }}
-  @media (max-width: 900px) {{ .grid2, .grid2.wide {{ grid-template-columns: 1fr; }} header .links {{ margin-left: 0; }} }}
+  @media (max-width: 900px) {{ .grid2 {{ grid-template-columns: 1fr; }} header .links {{ margin-left: 0; }} }}
   table {{ border-collapse: collapse; width: 100%; font-size: 14px; }}
   th, td {{ text-align: left; padding: 7px 8px 7px 0; border-bottom: 1px solid {LINE}; vertical-align: top; }}
   th {{ color: {GREY}; font-weight: 500; font-size: 13px; }}
