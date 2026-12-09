@@ -36,7 +36,7 @@ LAUNCH = pd.Timestamp("2026-10-13")  # first day traded on a live forecast
 COSTS = costs()
 # one colour per strategy, everywhere on the page
 COL = {"day-ahead only": ACCENT, "energinet only": TEAL, "hands-off": GREEN, "perfect foresight": BEIGE}
-NAME = {"day-ahead only": "Day-ahead only", "energinet only": "Energinet only", "hands-off": "Day-ahead + Energinet",
+NAME = {"day-ahead only": "Day-ahead only", "energinet only": "Reserves only", "hands-off": "Mix",
         "perfect foresight": "Perfect foresight"}
 SPLIT = {"FCR": "#5b8a1a", "aFRR up": "#b32640", "mFRR up": INK, "sell": ACCENT, "buy": TEAL, "idle": LINE}
 TICKS = dict(tickvals=list(range(0, 25, 3)), ticktext=[f"{h:02d}:00" for h in range(0, 25, 3)])
@@ -305,7 +305,79 @@ def dayahead_tab():
 {NOTE.format("")}"""
 
 
-# ---------------------------------------------------------------- tab 2: day-ahead + energinet
+# ---------------------------------------------------------------- tab 2: reserves only
+
+def read_pair(folder, name):
+    """a live file and its backfill, read apart: kind live or backfill"""
+    fs = [pd.read_csv(f"{folder}/{name}{tail}.csv", parse_dates=["date"]).assign(kind=kind)
+          for tail, kind in (("", "live"), ("_backfill", "backfill")) if Path(f"{folder}/{name}{tail}.csv").exists()]
+    return pd.concat(fs, ignore_index=True).sort_values("date") if fs else pd.DataFrame()
+
+
+def reserves_tab():
+    ch, sc = read_pair("reserves_only", "live_choice"), read_pair("reserves_only", "live_scored")
+    if ch.empty:
+        return "<p class='note'>Starts with the first morning saved.</p>"
+    parts = []
+    nxt = ch.iloc[-1]
+    paid_y = {k: nxt[f"{k} yesterday"] for k in PRODUCTS}
+    fig = go.Figure(go.Bar(x=PRODUCTS, y=[paid_y[k] for k in PRODUCTS], width=0.5,
+                           marker_color=[SPLIT[k] if k == nxt["reserve"] else LINE for k in PRODUCTS],
+                           text=[eur(v) for v in paid_y.values()], textposition="outside", cliponaxis=False,
+                           hovertemplate="%{x}: %{y:,.0f} € for 1 MW all day<extra></extra>"))
+    fig.update_yaxes(ticksuffix=" €")
+    day_paid = sc.loc[sc["date"] == nxt["date"], "paid"] if len(sc) else pd.Series(dtype=float)
+    real = (f"<div><span>at the real prices</span><b style='color:{GREEN}'>{eur(day_paid.iloc[0])}</b></div>"
+            if len(day_paid) else "")
+    big = (f"<div class='big'><div><span>held for Energinet</span><b>{nxt['reserve']}</b></div>"
+           f"<div><span>1 MW, every hour</span><b>24 MW-hours</b></div>"
+           f"<div><span>paid yesterday</span><b>{eur(paid_y[nxt['reserve']])}</b></div>{real}</div>")
+    parts.append(card(f"Plan for {nxt['date']:%A %d %b}", big + style(fig, 240, hover="closest")
+                      + "<p class='note'>Chosen before Energinet's 07:30 auctions: the reserve that paid most for 1 MW "
+                        "all day the day before.</p>"))
+
+    if len(sc):
+        star = (sc["kind"] == "backfill").to_numpy()
+        fig = go.Figure(go.Scatter(x=[sc["date"].min() - DAY] + list(sc["date"]), y=[0] + list(sc["paid"].cumsum()),
+                                   mode="lines+markers", name="Reserves only", line=dict(color=COL["energinet only"], width=2.5),
+                                   marker=dict(symbol=["circle"] + ["star" if x else "circle" for x in star],
+                                               size=[5] + [9 if x else 5 for x in star]),
+                                   hovertemplate="%{y:,.0f} €"))
+        da = tr_live.set_index("date")["earned"].reindex(sc["date"])
+        fig.add_trace(go.Scatter(x=[sc["date"].min() - DAY] + list(sc["date"]), y=[0] + list(da.fillna(0).cumsum()),
+                                 mode="lines", name="Day-ahead only, same days", line=dict(color=COL["day-ahead only"], width=1.5),
+                                 hovertemplate="%{y:,.0f} €"))
+        fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
+        fig.update_xaxes(tickformat="%d %b")
+        bars = go.Figure()
+        for k in PRODUCTS:
+            g = sc[sc["reserve"] == k]
+            bars.add_trace(go.Bar(x=g["date"], y=g["paid"], name=k, marker_color=SPLIT[k],
+                                  hovertemplate="%{x|%d %b}: %{y:,.0f} €<extra>" + k + "</extra>"))
+        bars.update_layout(barmode="stack", bargap=0.2)
+        bars.update_yaxes(ticksuffix=" €")
+        bars.update_xaxes(tickformat="%d %b")
+        lv, bf = sc[sc["kind"] == "live"], sc[sc["kind"] == "backfill"]
+        rows = []
+        if len(lv):
+            rows.append((f"Live, since {lv['date'].min():%d %b}", COL["energinet only"], stats(lv.set_index("date")["paid"]), np.nan))
+        if len(bf):
+            rows.append(("Made afterwards *", BEIGE, stats(bf.set_index("date")["paid"]), np.nan))
+        s_lv = stats(lv.set_index("date")["paid"]) if len(lv) else None
+        parts.append(f"""<div class='kpis'>
+{kpi(f"Live since {lv['date'].min():%d %b}" if len(lv) else "Live", eur(s_lv['total']) if s_lv else "–",
+     f"{eur(s_lv['a day'])} a day, {s_lv['days']} days" if s_lv else f"first live day {ch['date'].max() + DAY:%d %b}", COL["energinet only"])}
+{kpi("Made afterwards *", eur(bf['paid'].mean()) if len(bf) else "–", f"a day, {len(bf)} days", GREY)}
+</div>""")
+        parts.append(card("Track record, added up", style(fig, 340)))
+        parts.append(card("Each day, by the reserve held", style(bars, 260)))
+        parts.append(card("Live and made afterwards", stats_table(rows, share=False)))
+    parts.append(NOTE.format(" Paid the capacity price only; energy from activations isn't counted. * Made afterwards "
+                             "from what was known each morning, kept in its own file."))
+    return "".join(parts)
+
+
+# ---------------------------------------------------------------- tab 3: the mix
 
 def mix_tab():
     parts = [no_forecast()]
@@ -329,7 +401,7 @@ def mix_tab():
         star = (allh["kind"] == "backfill").to_numpy()
         fig = go.Figure(go.Scatter(x=[allh["date"].min() - DAY] + list(allh["date"]),
                                    y=[0] + list(allh["split day"].cumsum()), mode="lines+markers",
-                                   name="Day-ahead + Energinet", line=dict(color=COL["hands-off"], width=2.5),
+                                   name="Mix", line=dict(color=COL["hands-off"], width=2.5),
                                    marker=dict(symbol=["circle"] + ["star" if s else "circle" for s in star],
                                                size=[5] + [9 if s else 5 for s in star]),
                                    hovertemplate="%{y:,.0f} €"))
@@ -424,18 +496,18 @@ def backtest_tab():
     return f"""
 <div class='kpis'>
 {kpi("Day-ahead only", eur(st['day-ahead only']['a day']), "a day", COL["day-ahead only"])}
-{kpi("Energinet only", eur(st['energinet only']['a day']), "a day", COL["energinet only"])}
-{kpi("Day-ahead + Energinet", eur(st['hands-off']['a day']), f"a day, {st['hands-off']['total'] / pf:.0%} of perfect foresight", COL["hands-off"])}
+{kpi("Reserves only", eur(st['energinet only']['a day']), "a day", COL["energinet only"])}
+{kpi("Mix", eur(st['hands-off']['a day']), f"a day, {st['hands-off']['total'] / pf:.0%} of perfect foresight", COL["hands-off"])}
 </div>
 {card(f"Added up, {common.min():%d %b %Y} to {common.max():%d %b %Y}", cum_chart)}
 {card("Each strategy", stats_table(rows))}
 <div class='grid2'>
 {card("€ a day, by month", month_chart)}
-{card("Day-ahead only as a share of day-ahead + Energinet", share_chart)}
+{card("Day-ahead only as a share of the mix", share_chart)}
 </div>
 {card(f"Holding 1 MW of aFRR up for an hour: what it costs and what it pays, {span}", cost_chart)}
-<p class='note'>Day-ahead only: buys and sells on the price forecast. Energinet only: each day the reserve that paid most
-the day before. Day-ahead + Energinet: at 07:30 the day before, capacity on that day's prices, then day-ahead on the forecast in
+<p class='note'>Day-ahead only: buys and sells on the price forecast. Reserves only: each day the reserve that paid most
+the day before, the full MW all day. Mix: at 07:30 the day before, capacity on that day's prices, then day-ahead on the forecast in
 what is left. Every plan uses only what was known when it was made. Quarter-hours; the days the clocks change are left
 out.</p>"""
 
@@ -445,7 +517,14 @@ out.</p>"""
 def method_tab():
     return card("How it works", f"""
 <p>A simulated 1 MW / 2 MWh battery in DK1, 90% round trip, at most one full cycle a day, back at the charge it
-started with by midnight.</p>
+started with by midnight. Three ways to use it:</p>
+<table>
+<tr><td>Day-ahead only</td><td>Buys and sells on the price forecast, before the 12:00 auction.</td></tr>
+<tr><td>Reserves only</td><td>Before 07:30 the day before: the one reserve that paid most that day, the full MW all
+day.</td></tr>
+<tr><td>Mix</td><td>Reserves hour by hour, then day-ahead in what is left.</td></tr>
+</table>
+<p>The mix's day:</p>
 <table>
 <tr><td>07:30 the day before</td><td>Capacity for Energinet's FCR, aFRR up and mFRR up, hour by hour, on that day's
 day-ahead and reserve prices.</td></tr>
@@ -569,7 +648,7 @@ resize();
 
 
 Path("docs").mkdir(exist_ok=True)
-Path("docs/index.html").write_text(render({"Day-ahead": dayahead_tab(), "Day-ahead + Energinet": mix_tab(),
+Path("docs/index.html").write_text(render({"Day-ahead": dayahead_tab(), "Reserves": reserves_tab(), "Mix": mix_tab(),
                                            "Backtest": backtest_tab(), "Method": method_tab()}), encoding="utf-8")
 Path("docs/backtest.html").unlink(missing_ok=True)
 print(f"docs/index.html: day-ahead {len(tr_live)} live days, hands-off {len(ho_live)} live days, next plan {latest:%d %b %Y}")

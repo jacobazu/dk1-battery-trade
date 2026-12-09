@@ -4,9 +4,9 @@ A simulated 1 MW / 2 MWh battery in DK1, traded three ways on the same days, eac
 decides:
 
 - Day-ahead only: buys and sells on my [DK1 price forecast](https://codeberg.org/jacobazu/dk1-price-forecasting).
-- Energinet only: each day the reserve (FCR, aFRR up or mFRR up) that paid most the day before.
-- Day-ahead + Energinet: at 07:30 the day before, capacity for Energinet hour by hour, then day-ahead in what is
-  left. Runs live every day.
+- Reserves only: held for Energinet, each day in the reserve (FCR, aFRR up or mFRR up) that paid most the day
+  before.
+- Mix: at 07:30 the day before, capacity for Energinet hour by hour, then day-ahead in what is left.
 
 Page: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
 
@@ -18,15 +18,15 @@ Page: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
 | | € a day | Of perfect foresight |
 |---|---|---|
 | Day-ahead only | 170 | 21% |
-| Energinet only | 521 | 65% |
-| Day-ahead + Energinet | 605 | 75% |
+| Reserves only | 521 | 65% |
+| Mix | 605 | 75% |
 | Perfect foresight | 802 | |
 
-Day-ahead alone made 12% of what day-ahead + Energinet made in late 2025 and 44% in summer 2026, as reserve prices fell.
+Day-ahead alone made 12% of what the mix made in late 2025 and 44% in summer 2026, as reserve prices fell.
 
 ## Live
 
-Day-ahead only since 13 Oct 2026, day-ahead + Energinet since 15 Nov 2026. Each plan is saved before the auction it is for.
+Day-ahead only since 13 Oct 2026, the mix since 15 Nov 2026, reserves only from 11 Dec 2026. Each plan is saved before the auction it is for.
 Days made afterwards are in their own files and starred on the page.
 
 ## Assumptions
