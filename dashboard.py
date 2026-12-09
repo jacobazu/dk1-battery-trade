@@ -71,11 +71,12 @@ def battery_fill(q):
     return np.concatenate([[0], np.cumsum(np.where(q < 0, -q * eff, -q / eff))])
 
 
-def style(fig, height, top=10, hover="x unified"):
+def style(fig, height, top=10, hover="x unified", legend_top=False):
     fig.update_layout(
         height=height, margin=dict(l=10, r=10, t=top, b=10), font=dict(family=FONT, color=GREY, size=12),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", hovermode=hover,
-        legend=dict(orientation="h", x=0, y=-0.15, font=dict(color=INK)),
+        legend=dict(orientation="h", x=0, y=1, yanchor="bottom", font=dict(color=INK)) if legend_top else
+        dict(orientation="h", x=0, y=-0.15, font=dict(color=INK)),
         hoverlabel=dict(bgcolor="#ffffff", bordercolor="#e7e5e4", font=dict(color=INK, family=FONT)))
     fig.update_xaxes(showgrid=False, zeroline=False, linecolor=LINE, color=GREY)
     fig.update_yaxes(gridcolor=GRID, zerolinecolor=BEIGE, color=GREY)
@@ -209,9 +210,10 @@ def day_chart(x):
 
 
 def days_strip(days, paid):
-    """every day as a row of 24 hours, coloured by what most of the 1 MW did"""
+    """every day as a row of 24 hours: the colour is the reserve held (or the day-ahead trade where none is held),
+    a triangle marks any day-ahead trade that hour, up for a sale, down for a buy"""
     keys = list(SPLIT)
-    names, z, txt = [], [], []
+    names, z, txt, sells, buys = [], [], [], ([], []), ([], [])
     for d in pd.date_range(min(days), max(days))[::-1]:
         if d not in days:   # nothing saved that morning
             names.append(f"{d:%a %d %b}   not saved"); z.append([None] * 24); txt.append(["nothing saved"] * 24)
@@ -219,20 +221,31 @@ def days_strip(days, paid):
         x = days[d]
         q = x["q"] if x["q"] is not None else np.zeros(24)
         parts = np.column_stack([x["cap"], np.clip(q, 0, None), np.clip(-q, 0, None)])
-        top = np.where(parts.max(axis=1) < 0.05, 5, parts.argmax(axis=1))
+        held = x["cap"].max(axis=1) >= 0.05
+        top = np.where(held, x["cap"].argmax(axis=1), np.where(parts.max(axis=1) < 0.05, 5, parts.argmax(axis=1)))
         s = paid.get(d)
-        names.append(f"{d:%a %d %b}   " + (eur(s) if s is not None else "not paid yet"))
+        name = f"{d:%a %d %b}   " + (eur(s) if s is not None else "not paid yet")
+        names.append(name)
         z.append(top.tolist())
         txt.append([", ".join(f"{k} {v:.2f}" for k, v in zip(keys[:5], parts[h]) if v >= 0.01) or "idle" for h in range(24)])
+        for h in range(24):
+            if q[h] >= 0.05:
+                sells[0].append(h); sells[1].append(name)
+            elif q[h] <= -0.05:
+                buys[0].append(h); buys[1].append(name)
     n = len(keys)
     scale = [[s, SPLIT[keys[i]]] for i in range(n) for s in (i / n, (i + 1) / n)]
     fig = go.Figure(go.Heatmap(z=z, y=names, x=list(range(24)), text=txt, zmin=-0.5, zmax=n - 0.5, colorscale=scale,
                                showscale=False, xgap=2, ygap=4, hovertemplate="%{x}:00, %{text} MW<extra>%{y}</extra>"))
-    for k in keys:   # legend
+    for k in ["FCR", "aFRR up", "mFRR up", "idle"]:   # legend
         fig.add_trace(go.Bar(x=[None], y=[None], name=k, marker_color=SPLIT[k], showlegend=True))
+    for (hx, hy), sym, k, label in [(sells, "triangle-up", "sell", "sold day-ahead"),
+                                     (buys, "triangle-down", "buy", "bought day-ahead")]:
+        fig.add_trace(go.Scatter(x=hx, y=hy, mode="markers", name=label, hoverinfo="skip",
+                                 marker=dict(symbol=sym, size=9, color=SPLIT[k], line=dict(color="#ffffff", width=1))))
     fig.update_xaxes(tickvals=list(range(0, 24, 3)), ticktext=[f"{v:02d}:00" for v in range(0, 24, 3)])
     fig.update_yaxes(autorange="reversed", gridcolor="rgba(0,0,0,0)", color=INK)
-    return style(fig, 90 + 30 * len(names))
+    return style(fig, 110 + 30 * len(names), top=40, hover="closest", legend_top=True)
 
 
 days = split_days(caps) if caps is not None and len(caps) else {}
