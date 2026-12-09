@@ -4,13 +4,15 @@ trader            day-ahead only, on the price forecast
 trader+imbalance  the trader's day-ahead plan, then off it at the imbalance price, on a day-ahead guess of the
                   imbalance price (the imbalance repo's v1, 1 Nov 2025 to 10 Oct 2026)
 energinet FCR/aFRR up/mFRR up  as much of one product as the charge can deliver, every hour
-best mix          capacity and day-ahead each hour with hindsight: the ceiling
+energinet, yesterday's best  each day the one product that paid most the day before (known at 07:30)
+perfect foresight capacity and day-ahead each hour on the real prices: a yardstick, never a strategy
 hands-off         capacity at 07:30 the day before on that day's prices, then day-ahead on the forecast
 trader, hindsight day-ahead only on the real prices
 
 Each with three end-of-day ways and one cycle or free cycles, and the reserve ones with no, pro rata or full
 activations. Writes results/backtest_daily.csv and results/backtest_summary.csv
-    python store.py && python backtest.py
+    python store.py && python backtest.py [cores]
+    python backtest.py --summary      only the summary again, from the saved days
 """
 import sys
 from multiprocessing import Pool
@@ -138,7 +140,7 @@ def run(job):
             only = np.zeros((24, 3)); only[:, prod] = 10_000
             x = plan(day["da"], only, act=day["act"][a], act_price=day["act_price"],
                      end_value=end_value(day["da"]), **kw)
-        elif name == "best mix":
+        elif name == "perfect foresight":
             x = plan(day["da"], day["R"], act=day["act"][a], act_price=day["act_price"],
                      end_value=end_value(day["da"]), **kw)
         elif name == "hands-off":
@@ -158,7 +160,7 @@ def jobs():
     for end in ENDS:
         for cycles in (1, None):
             out += [("trader", end, None, cycles), ("trader, hindsight", end, None, cycles)]
-            out += [(s, end, a, cycles) for s in ("best mix", "hands-off") for a in ACTS]
+            out += [(s, end, a, cycles) for s in ("perfect foresight", "hands-off") for a in ACTS]
         out.append(("trader+imbalance", end, None, None))
     # holding the MW all day needs charge all day, so these can't end empty
     out += [(f"energinet {p}", "start", a, None) for p in PRODUCTS for a in ACTS]
@@ -178,25 +180,45 @@ def measures(g):
                       **{k: g[k].mean() for k in ["day-ahead", "imbalance", "capacity", "activation pay", "wear"]}})
 
 
-def main():
-    days = inputs()
-    print(f"{len(days)} days, {min(days):%d %b %Y} to {max(days):%d %b %Y}", flush=True)
-    work = jobs()
-    with Pool(int(sys.argv[1]) if len(sys.argv) > 1 else 2, initializer=init, initargs=(days,)) as pool:
-        rows = [r for part in pool.imap_unordered(run, work) for r in part]
-    daily = pd.DataFrame(rows)
-    daily["total"] = daily[["day-ahead", "imbalance", "capacity", "activation pay", "wear"]].sum(axis=1)
-    OUT.mkdir(exist_ok=True)
+def yesterdays_best(daily):
+    """energinet only, each day in the product that earned most the day before"""
+    e = daily[daily["strategy"].str.startswith("energinet ")]
+    out = []
+    for act, g in e.groupby("activations"):
+        tot = g.pivot(index="date", columns="strategy", values="total")
+        before = tot.reindex(pd.date_range(tot.index.min(), tot.index.max())).shift(1).reindex(tot.index).dropna()
+        for d, pick in before.idxmax(axis=1).items():
+            out.append(g[(g["date"] == d) & (g["strategy"] == pick)].assign(strategy="energinet, yesterday's best"))
+    return pd.concat(out, ignore_index=True)
+
+
+def summarise(daily):
+    daily = pd.concat([daily[daily["strategy"] != "energinet, yesterday's best"], yesterdays_best(daily)])
     daily.sort_values(["strategy", "end", "activations", "cycles", "date"]).round(2).to_csv(
         OUT / "backtest_daily.csv", index=False)
     keys = ["strategy", "end", "activations", "cycles"]
     summary = daily.groupby(keys).apply(measures, include_groups=False).reset_index()
-    # share of the ceiling: best mix with the same end, activations and cycles
-    ceil = summary[summary["strategy"] == "best mix"].set_index(["end", "activations", "cycles"])["€ a day"]
+    # share of perfect foresight with the same end, activations and cycles
+    ceil = summary[summary["strategy"] == "perfect foresight"].set_index(["end", "activations", "cycles"])["€ a day"]
     look = lambda r: ceil.get((r["end"], r["activations"].replace("-", "none"), r["cycles"]))
-    summary["share of ceiling"] = summary["€ a day"] / summary.apply(look, axis=1)
+    summary["share of perfect"] = summary["€ a day"] / summary.apply(look, axis=1)
     summary.round(3).to_csv(OUT / "backtest_summary.csv", index=False)
-    print(summary[keys + ["days", "€ a day", "share of ceiling"]].round(2).to_string())
+    print(summary[keys + ["days", "€ a day", "share of perfect"]].round(2).to_string())
+
+
+def main():
+    if "--summary" in sys.argv:
+        daily = pd.read_csv(OUT / "backtest_daily.csv", parse_dates=["date"], dtype={"cycles": str})
+        return summarise(daily)
+    days = inputs()
+    print(f"{len(days)} days, {min(days):%d %b %Y} to {max(days):%d %b %Y}", flush=True)
+    work = jobs()
+    with Pool(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 2, initializer=init, initargs=(days,)) as pool:
+        rows = [r for part in pool.imap_unordered(run, work) for r in part]
+    daily = pd.DataFrame(rows)
+    daily["total"] = daily[["day-ahead", "imbalance", "capacity", "activation pay", "wear"]].sum(axis=1)
+    OUT.mkdir(exist_ok=True)
+    summarise(daily)
 
 
 if __name__ == "__main__":
