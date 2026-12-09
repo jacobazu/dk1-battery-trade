@@ -22,8 +22,6 @@ Page: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
 | Mix | 605 | 75% |
 | Perfect foresight | 802 | |
 
-Day-ahead alone made 12% of what the mix made in late 2025 and 44% in summer 2026, as reserve prices fell.
-
 ## Live
 
 Day-ahead only since 13 Oct 2026, the mix since 15 Nov 2026, reserves only from 11 Dec 2026. Each plan is saved before the auction it is for.

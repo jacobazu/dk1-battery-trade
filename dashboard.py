@@ -548,15 +548,6 @@ def backtest_tab():
     fig.update_yaxes(ticksuffix=" €")
     month_chart = style(fig, 320)
 
-    # day-ahead's share of what hands-off made, by quarter
-    q = pd.DataFrame(v).groupby(common.to_period("Q")).sum()
-    share = q["day-ahead only"] / q["hands-off"]
-    fig = go.Figure(go.Bar(x=[f"Q{p.quarter} {p.year}" for p in share.index], y=100 * share, marker_color=COL["day-ahead only"],
-                           text=[f"{s:.0%}" for s in share], textposition="outside", cliponaxis=False, width=0.5,
-                           hovertemplate="%{y:.0f}%<extra></extra>"))
-    fig.update_yaxes(ticksuffix="%", range=[0, 100])
-    share_chart = style(fig, 320, hover="closest")
-
     # what holding 1 MW of afrr up costs in lost day-ahead profit, by hour of day (opportunity/opportunity.py)
     hr = pd.read_csv("opportunity/results/hourly.csv", parse_dates=["date"])
     span = f"{hr['date'].min():%b %Y} to {hr['date'].max():%b %Y}"
@@ -581,10 +572,7 @@ def backtest_tab():
 {card(f"Added up, {common.min():%d %b %Y} to {common.max():%d %b %Y}", cum_chart)}
 {card("Each strategy", stats_table(rows) + "<p class='note'>Of perfect foresight: against the same strategy "
       "planned on the real prices of the day. The dotted line is the mix's.</p>")}
-<div class='grid2'>
 {card("€ a day, by month", month_chart)}
-{card("Day-ahead only as a share of the mix", share_chart)}
-</div>
 {card(f"Holding 1 MW of aFRR up for an hour: what it costs and what it pays, {span}", cost_chart)}
 <p class='note'>Day-ahead only: buys and sells on the price forecast. Reserves only: each day the reserve that paid most
 the day before, the full MW all day. Mix: at 07:30 the day before, capacity on that day's prices, then day-ahead on the forecast in
