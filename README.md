@@ -1,10 +1,8 @@
 # DK1 battery trading
 
-Python on top of my [DK1 price forecasts](https://codeberg.org/jacobazu/dk1-price-forecasting) (R). It plans a 2 MWh / 1 MW battery from each day's forecast and measures the risk of the plan. On the dashboard you pick the forecast: the ensemble (the default) or one of the three models alone, to compare.
+Python on top of my [DK1 price forecasts](https://codeberg.org/jacobazu/dk1-price-forecasting) (R). It plans a 2 MWh / 1 MW battery from each day's forecast. On the dashboard you pick the forecast: the ensemble (the default) or one of the three models alone, to compare.
 
 Dashboard: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
-
-Methods: [one page (PDF)](notes/method.pdf)
 
 ## Live first
 
@@ -44,41 +42,13 @@ The split day picks its capacity on yesterday's reserve prices. Two other guesse
 | Knowing the real prices | 744 |
 
 Neither beats yesterday. The median is off by less on aFRR and mFRR but smooths away the spikes that pay most. Both
-keep running live next to the split day, judged 1 Mar 2027.
-
-## What the battery is worth in 2027
-
-I valued the same battery for 2027 from the DK1 forward prices of 3 Dec 2026
-([page](https://jacobq.dk/dk1-battery-trade/value.html), [code](value/)). 500 price paths: each month moves
-around its forward, and each day is a real day from the two years before. The gaps between hours grow 0.65 as fast as
-the price level, measured on DK1 since 2015. € a day after fees and wear:
-
-| | € a day |
-|---|---|
-| On the forward curve | 236 |
-| On the paths, prices known each day | 236 |
-| Spreads keep growing, about 24% every two years | 293 |
-| Plus reserves, on the days they paid most the day before | 484 |
-
-- Reacting to prices adds almost nothing over the forward curve. The battery is empty at midnight, so each day stands
-  alone.
-- Selling month and quarter forwards removes 53% of the variance of day-ahead income. With reserves, only 11%.
-- In 6 of 8 years from 2019 to 2026 the real spread and profit fell inside the paths' 5-95% range if spreads keep
-  growing, and in 5 of 8 if not. The misses are 2020 and the 2021-22 gas crisis.
-- Reserves assume their prices stay as in Dec 2025 to Nov 2026. At half those prices the value is 274 € a day. Below
-  30% it is day-ahead only.
-- FCR days deliver the energy the grid frequency asked for, about 0.9 MWh a day out and 1.0 back in. With wear that
-  costs about 5 € a FCR day. For aFRR and mFRR the energy isn't public, so each MWh a day is shown to take about
-  12 € a day off.
-
-Could be improved: the paths' month levels are tested starting from the last month, not from forward prices, because
-there is no free history of DK1 forward prices. A year of saved daily settlements would allow that test.
+keep running live next to the split day.
 
 ## Where the costs come from
 
 - Nord Pool fee: 0.055 €/MWh bought or sold ([fee schedule 2026](https://www.nordpoolgroup.com/4a7ad8/globalassets/trading-and-services/nord-pool-fee-schedule-2026-nordic-and-baltic-market.pdf)). The yearly fee is left out.
-- Wear: 20 €/MWh sold, my assumption. A system cost about $177/kWh in Europe in 2025 ([BNEF](https://www.energy-storage.news/?p=92133)). Over about 6,000 full cycles, also my assumption, that is about $30/MWh. The backtest also tries 10 and 40. Pricing wear per MWh in the plan is how [Modo Energy](https://ercotforecastdocs.modoenergy.com/docs/battery-degradation) does it.
-- Energinet's tariffs, side case only: 11.5 øre/kWh charging, 1.03 øre/kWh discharging ([tariff catalogue 2026](https://www.energinet.dk/media/ikylsqle/energinets-tarifkatalog-2026.pdf)). It isn't clear a battery like this pays them. Local grid tariffs and taxes are left out.
+- Wear: 20 €/MWh sold, my assumption. A system cost about $177/kWh in Europe in 2025 ([BNEF](https://www.energy-storage.news/?p=92133)). Over about 6,000 full cycles, also my assumption, that is about $30/MWh. Pricing wear per MWh in the plan is how [Modo Energy](https://ercotforecastdocs.modoenergy.com/docs/battery-degradation) does it.
+- Energinet's tariffs, left out: 11.5 øre/kWh charging, 1.03 øre/kWh discharging ([tariff catalogue 2026](https://www.energinet.dk/media/ikylsqle/energinets-tarifkatalog-2026.pdf)). It isn't clear a battery like this pays them. Local grid tariffs and taxes are left out.
 - DKK to EUR at 7.46.
 
 ## License
@@ -86,11 +56,3 @@ there is no free history of DK1 forward prices. A year of saved daily settlement
 Code: [MIT](LICENSE). Not trading advice.
 
 Prices from [Energi Data Service](https://www.energidataservice.dk) (Energinet), used under "Conditions for use of Danish public-sector data". Not covered by the MIT License or endorsed by Energinet.
-
-Grid frequency from [netztransparenz.de](https://www.netztransparenz.de) (the German grid operators), used only to
-work out the daily FCR energy in [value/inputs/fcr_energy.csv](value/inputs/fcr_energy.csv); the frequency itself is
-not in this repo.
-
-Energinet changed DK1's past aFRR prices for 4 Jul 2025 to 16 Jan 2026 in early December 2026. They no longer match
-ENTSO-E's, and it is reported to Energinet. Until it's fixed, this repo uses those hours as they were on 26 Nov
-([afrr_fix.py](afrr_fix.py)).

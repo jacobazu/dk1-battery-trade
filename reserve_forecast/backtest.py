@@ -12,8 +12,7 @@ from scipy.stats import norm
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE.parent / "opportunity")); sys.path.insert(0, str(HERE))
 from data import load_all  # noqa: E402
-from opportunity import da_value, plan, reserve_prices  # noqa: E402
-from reserves import nw_t  # noqa: E402
+from opportunity import da_value, nw_t, plan, reserve_prices  # noqa: E402
 from guess import GUESSES, PRODUCTS, cube, guess  # noqa: E402
 
 OUT = HERE / "results"

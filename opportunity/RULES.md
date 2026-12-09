@@ -42,10 +42,10 @@ price at all for a product is still saved, with no capacity in that product and 
 "missing". Those days are scored as they are and marked on the page. When the prices come back, the days are made
 again as they would have been with them, saved apart as backfilled, and the live days stay as saved.
 
-## Rules compared, on the days in results/reserves_daily.csv
+## Compared
 
 1. Day-ahead only (this repo's plan).
-2. Whole day in the market that paid most on D-1 (reserves.py).
+2. Whole day in the market that paid most on D-1.
 3. Split day: the two steps above.
 
 Main test: 3 against 2, € per day, Newey-West t with 7 lags. Split day wins only if t > 2.
@@ -58,10 +58,3 @@ rule 1. Both plans are made on the real prices, so the number is what the hour i
 ## Left out, said on the page
 
 Activation energy and its pay, wear from activations, bids that don't clear, intraday trading.
-
-## Changed 4 Dec 2026: aFRR prices as on 26 Nov
-
-Between 26 Nov and 3 Dec 2026 Energinet changed DK1's past aFRR numbers for 4 Jul 2025 to 16 Jan 2026. The new prices
-don't match ENTSO-E's, the 26 Nov ones do, so it looks like an error, and it is reported to Energinet. The run on 3 Dec
-(56c7662) used the changed prices. From now on those hours are put back as they were on 26 Nov (`afrr_fix.py`). For
-DK1 aFRR up these are the same prices as in the first run on 12 Nov.

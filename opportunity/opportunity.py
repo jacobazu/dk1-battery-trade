@@ -16,15 +16,29 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from afrr_fix import fix_afrr  # noqa: E402
 from battery import SETUP  # noqa: E402
 from costs import costs  # noqa: E402
 from data import load_all  # noqa: E402
-from reserves import API, MARKETS, nw_t  # noqa: E402
 
 OUT = Path(__file__).parent / "results"
 PRODUCTS = ["FCR", "aFRR up", "mFRR up"]
 C = costs()
+API = "https://api.energidataservice.dk/dataset/"
+# dataset, time column, price column, filter on DK1 (FcrDK1 is DK1 only)
+MARKETS = {"FCR": ("FcrDK1", "HourUTC", "FCRdk_EUR", False),
+           "aFRR up": ("AfrrReservesNordic", "TimeUTC", "UpPriceEUR", True),
+           "mFRR up": ("mFRRCapacityMarket", "TimeUTC", "UpPriceEUR", True)}
+
+
+def nw_t(x, lags=7):
+    """mean and its newey-west t"""
+    x = np.asarray(x, float)
+    n, m = len(x), x.mean()
+    e = x - m
+    v = e @ e / n
+    for k in range(1, lags + 1):
+        v += 2 * (1 - k / (lags + 1)) * (e[k:] @ e[:-k]) / n
+    return m, m / np.sqrt(v / n)
 
 
 def reserve_prices(start="2025-10-01"):
@@ -41,8 +55,6 @@ def reserve_prices(start="2025-10-01"):
             time.sleep(60 * (attempt + 1))
         r.raise_for_status()
         d = pd.DataFrame(r.json()["records"])
-        if name == "AfrrReservesNordic":
-            d = fix_afrr(d)
         print(market, len(d), "rows,", d[time_col].min(), "to", d[time_col].max(),
               "| rows per day lately:", d.tail(2000).groupby(pd.to_datetime(d.tail(2000)[time_col]).dt.date).size().median())
         t = pd.to_datetime(d[time_col], utc=True).dt.tz_convert("Europe/Copenhagen")

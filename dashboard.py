@@ -1,4 +1,4 @@
-"""Battery dashboard: docs/index.html (live), docs/backtest.html and docs/value.html. Runs daily."""
+"""Battery dashboard: docs/index.html (live) and docs/backtest.html. Runs daily."""
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
@@ -8,15 +8,13 @@ import json
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from scipy.stats import binom
+from plotly.subplots import make_subplots
+from scipy.stats import norm
 
 from battery import SETUP, battery_schedule
-from costs import FEE, WEAR, cost_of, costs
+from costs import WEAR, cost_of, costs
 from data import MODELS, load_all, wide
-from risk import ALPHA, error_matrix, error_scenarios, ewma_vol, has_history, nw_test, tail_stats
-from reserves import nw_t
-from risk_view import odds, plain_line, promise_chart, promise_strip, surprise_groups, surprise_scatter, ticket, trade_chart
-from stress import stress_tests
+from opportunity.opportunity import nw_t
 
 ACCENT, GREEN, RED, TEAL = "#c0800c", "#15803d", "#b91c1c", "#1c7fb0"
 INK, GREY, LINE, GRID, BEIGE = "#1c1917", "#78716c", "#e7e5e4", "#f0ece8", "#d6d3d1"
@@ -65,14 +63,10 @@ def battery_fill(q, setup=SETUP):
     return np.concatenate([[0], np.cumsum(np.where(q < 0, -q * eff, -q / eff))])
 
 
-def kupiec_p(misses, n, alpha=ALPHA):
-    """Exact binomial p-value for the number of days below the floor, as in R."""
-    def lr(x):
-        p = x / n
-        ll = lambda a, b: 0 if a == 0 else a * np.log(b)
-        return -2 * (ll(n - x, 1 - alpha) + ll(x, alpha) - ll(n - x, 1 - p) - ll(x, p))
-    obs = lr(misses)
-    return sum(binom.pmf(x, n, alpha) for x in range(n + 1) if lr(x) >= obs - 1e-9)
+def nw_test(x):
+    """mean of a daily series and its newey-west p"""
+    m, t = nw_t(x)
+    return m, 2 * norm.sf(abs(t))
 
 
 def holm(p):
@@ -97,27 +91,24 @@ def style(fig, height, top=10, hover="x unified"):
 
 
 def run(m):
-    """Every day with enough past errors: the plan on forecast m, its risk and what it earned."""
-    dates, E = error_matrix(fc, m)
-    sig = ewma_vol(E)
+    """Every day with a forecast: the plan on forecast m and what it earned."""
+    dates = np.sort(fc["date"].unique())
     F, A = wide(fc, m), wide(fc, "actual")
     rows = []
     for i in range(len(dates)):
-        if np.isnan(F[i]).any() or not has_history(dates, E, i):
+        if np.isnan(F[i]).any():
             continue
         f, a = F[i], A[i]
         q = battery_schedule(f, costs=COSTS)
-        S = error_scenarios(dates, E, sig, i)
         cost = cost_of(q, COSTS)
-        st = tail_stats(f @ q + S @ q - cost)
         known = not np.isnan(a).any()
         qp = battery_schedule(a, costs=COSTS) if known else None
         rows.append({"date": pd.Timestamp(dates[i]), "live": pd.Timestamp(dates[i]) >= LAUNCH,
-                     "expected": st["expected"], "floor": st["floor"], "cost": cost,
+                     "expected": f @ q - cost, "cost": cost,
                      "gross": a @ q if known else np.nan,
                      "realized": a @ q - cost if known else np.nan,
                      "perfect": a @ qp - cost_of(qp, COSTS) if known else np.nan,
-                     "q": q, "f": f, "S": S})
+                     "q": q, "f": f})
     return pd.DataFrame(rows)
 
 
@@ -202,7 +193,7 @@ def card(title, body, extra=""):
 
 
 def model_pages(m):
-    """Plan, P&L and stress tests (live page), track record and risk (backtest page) for forecast m."""
+    """Plan and P&L (live page), track record (backtest page) for forecast m."""
     days, label = runs[m], LABELS[m]
     done = days.dropna(subset=["realized"])
     nxt = days.iloc[-1]
@@ -210,80 +201,52 @@ def model_pages(m):
 
     # tomorrow
     if nxt["date"] == latest:
-        f, q, S = nxt["f"], nxt["q"], nxt["S"]
-        q = np.where(np.abs(q) < 1e-6, 0, q)
-        lo, hi = np.percentile(f + S, 5, axis=0), np.percentile(f + S, 95, axis=0)
-        stress = {k: v - nxt["cost"] for k, v in stress_tests(f, q, S).items()}
-        worst_name, worst_val = min(stress.items(), key=lambda kv: kv[1])
-
+        f, q = nxt["f"], np.where(np.abs(nxt["q"]) < 1e-6, 0, nxt["q"])
         x, step = np.arange(24) + 0.5, np.arange(25)
         ticks = dict(range=[0, 24], tickvals=list(range(0, 25, 3)), ticktext=[f"{h:02d}:00" for h in range(0, 25, 3)])
-        fig, L = trade_chart(f, q, S, nxt["cost"], label, windows)
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.62, 0.38], vertical_spacing=0.06)
+        for mask, colour in [(q < 0, TEAL), (q > 0, ACCENT)]:
+            for a, b in windows(mask):
+                fig.add_vrect(x0=a, x1=b, fillcolor=colour, opacity=0.10, line_width=0, layer="below", row=1, col=1)
+        fig.add_trace(go.Scatter(x=step, y=np.append(f, f[-1]), mode="lines", line=dict(color=INK, width=2, shape="hv"),
+                                 name=f"Forecast ({label})", hoverinfo="skip"), row=1, col=1)
+        fig.add_trace(go.Scatter(x=x, y=f, mode="markers", marker=dict(size=14, color="rgba(0,0,0,0)"), showlegend=False,
+                                 hovertemplate="%{y:.0f} €/MWh<extra></extra>"), row=1, col=1)
         # once nord pool has published the day's prices (about 13:00 the day before), they go on top of the forecast
         a_next = fc[fc["date"] == latest].sort_values("hour")["actual"].to_numpy()
         if len(a_next) == 24 and not np.isnan(a_next).any():
-            fig.add_trace(go.Scatter(x=np.arange(24) + 0.5, y=a_next, mode="markers", name="Actual price",
+            fig.add_trace(go.Scatter(x=x, y=a_next, mode="markers", name="Actual price",
                                      marker=dict(size=7, color="#ffffff", line=dict(color=INK, width=1.8)),
                                      hovertemplate="Actual %{y:.0f} €/MWh<extra></extra>"), row=1, col=1)
-        fig.update_layout(legend=dict(y=-0.08))
-        plan_chart = style(fig, 440, top=30)
-        p_loss = float((L["profit"] < 0).mean())
-
-        fig = go.Figure()
         fig.add_trace(go.Bar(x=x[q < 0], y=q[q < 0], marker=dict(color=TEAL, cornerradius=4), width=0.6, name="Buy",
-                             hovertemplate="Buy %{y:.2f} MWh<extra></extra>"))
+                             hovertemplate="Buy %{y:.2f} MWh<extra></extra>"), row=2, col=1)
         fig.add_trace(go.Bar(x=x[q > 0], y=q[q > 0], marker=dict(color=ACCENT, cornerradius=4), width=0.6, name="Sell",
-                             hovertemplate="Sell %{y:.2f} MWh<extra></extra>"))
+                             hovertemplate="Sell %{y:.2f} MWh<extra></extra>"), row=2, col=1)
         fig.add_trace(go.Scatter(x=step, y=battery_fill(q), mode="lines", line=dict(color=GREY, width=2), name="Stored",
-                                 hovertemplate="Stored %{y:.2f} MWh<extra></extra>"))
+                                 hovertemplate="Stored %{y:.2f} MWh<extra></extra>"), row=2, col=1)
         fig.update_xaxes(**ticks)
-        fig.update_yaxes(title_text="MWh", range=[-1.2, 2.2])
-        fill_chart = style(fig, 220)
+        fig.update_yaxes(title_text="€/MWh", row=1, col=1)
+        fig.update_yaxes(title_text="MWh", range=[-1.2, 2.2], row=2, col=1)
+        fig.update_layout(legend=dict(y=-0.08))
+        plan_chart = style(fig, 520)
 
-        order_ticket = ticket(f, q, L, nxt["cost"], hours, windows)
-
-        names = ["Expected", "1 day in 20 below"] + list(stress)
-        vals = [nxt["expected"], nxt["floor"]] + list(stress.values())
-        fig = go.Figure(go.Bar(y=names, x=vals, orientation="h",
-                               marker=dict(color=[RED if v < 0 else BEIGE for v in vals], cornerradius=4),
-                               text=[eur(v) for v in vals], textposition="outside", cliponaxis=False, width=0.6,
-                               hovertemplate="%{y}: %{x:.0f} €<extra></extra>"))
-        fig.update_yaxes(autorange="reversed", gridcolor="rgba(0,0,0,0)")
-        fig.update_xaxes(ticksuffix=" €", zeroline=True, zerolinecolor=BEIGE, showgrid=True, gridcolor=GRID)
-        stress_chart = style(fig, 330)
-
-        # the plan in words, how often a bad day really came, and the last settled day
-        k_all, n_all = int((done["realized"] < done["floor"]).sum()), len(done)
         last = done.iloc[-1] if len(done) else None
         check = ("" if last is None else
-                 f"<div class='check'>Last settled day, {last['date']:%a %d %b}: we expected {eur(last['expected'])}, "
-                 f"a bad day {eur(last['floor'])}. It earned <b>{eur(last['realized'])}</b>"
-                 f"{' (below the bad day)' if last['realized'] < last['floor'] else ''}.</div>")
-        recent = done.tail(30)
-        k30 = int((recent["realized"] < recent["floor"]).sum())
-        pl = "<1%" if round(p_loss * 100) == 0 else f"{p_loss:.0%}"
-        # what the plan earns at the real prices, once they are out; until then when they come
+                 f"<p class='check'>Last settled day, {last['date']:%a %d %b}: planned {eur(last['expected'])}, "
+                 f"earned <b>{eur(last['realized'])}</b>.</p>")
         actual_piece = (f"<div><span>at the actual prices</span><b style='color:{GREEN if nxt['realized'] >= 0 else RED}'>"
                         f"{eur(nxt['realized'])}</b></div>" if not np.isnan(nxt["realized"]) else
                         f"<div><span>actual prices</span><b style='color:{GREY}'>at 13:00</b></div>")
         live["Plan"] = f"""
 <div class='card plain'>
-<div class='big'><div><span>{day}, expected</span><b>{eur(nxt['expected'])}</b></div>
-<div><span>bad day (1 in 20)</span><b style='color:{RED}'>{eur(nxt['floor'])}</b></div>
-{actual_piece}
-<div class='strip'><span>last {len(recent)} days, {k30} below the bad day</span>{promise_strip(recent)}</div></div>
+<div class='big'><div><span>{day}, planned</span><b>{eur(nxt['expected'])}</b></div>
+<div><span>buy</span><b>{hours(windows(q < 0))}</b></div><div><span>sell</span><b>{hours(windows(q > 0))}</b></div>
+{actual_piece}</div>{check}
 </div>
-<div class='grid2'>
-{card(f"The trade and its risk ({label})", plan_chart + fill_chart)}
-{card("Order ticket", order_ticket)}
-</div>"""
-        live["Stress tests"] = f"""
-{card(f"What {day} earns on the {label} plan if it goes like this", stress_chart)}
-"""
+{card(f"The trade ({label})", plan_chart)}"""
     else:
-        live["Plan"] = live["Stress tests"] = card(f"No {label} forecast for {day}",
-                                                   "<p class='note'>The model didn't run for this day. Pick another "
-                                                   "forecast at the top.</p>")
+        live["Plan"] = card(f"No {label} forecast for {day}", "<p class='note'>The model didn't run for this day. Pick "
+                                                              "another forecast at the top.</p>")
     live["Plan"] = missing + live["Plan"]
 
     # live: every day traded on a live forecast since launch
@@ -292,7 +255,6 @@ def model_pages(m):
     bt_share, bt_n = bt_all["realized"].sum() / bt_all["perfect"].sum(), len(bt_all)
     pnl = lv["realized"].cumsum()
     drawdown = (pnl - np.maximum.accumulate(np.r_[0, pnl.to_numpy()])[1:]).min() if len(lv) else 0.0
-    lv_miss = int((lv["realized"] < lv["floor"]).sum())
 
     DAY = pd.Timedelta(days=1)
     start = LAUNCH - DAY
@@ -314,12 +276,6 @@ def model_pages(m):
     fig.update_xaxes(**x_axis)
     daily_chart = style(fig, 220)
 
-    live_rows = "".join(
-        f"<tr><td>{r.date:%a %d %b}</td><td class='n'>{eur(r.expected)}</td><td class='n'>{eur(r.floor)}</td>"
-        f"<td class='n'>{eur(r.cost)}</td><td class='n'><b>{eur(r.realized)}</b></td><td class='n'>{eur(r.perfect)}</td>"
-        f"<td>{'below the floor' if r.realized < r.floor else ''}</td></tr>"
-        for r in lv.iloc[::-1].itertuples())
-    promise_live = style(promise_chart(lv), 300) if len(lv) else "<p class='note'>Starts after the first day.</p>"
     cmp_html = compare_table(live_cmp, False, m) if live_cmp is not None else "<p class='note'>Starts after the first day.</p>"
 
     live["P&L"] = f"""
@@ -327,12 +283,11 @@ def model_pages(m):
 {kpi(f"P&L since launch, after costs ({label})", eur(pnl.iloc[-1]) if len(lv) else "-", f"{len(lv)} days" if len(lv) else "", GREEN)}
 {kpi("Last day", eur(lv['realized'].iloc[-1]) if len(lv) else "-", f"{lv['date'].iloc[-1]:%a %d %b}" if len(lv) else "", ACCENT)}
 {kpi("Share of perfect foresight", f"{lv['realized'].sum() / lv['perfect'].sum():.0%}" if len(lv) else "-", f"backtest {bt_share:.0%}", TEAL)}
-{kpi("Bad days (below the 1 in 20 case)", f"{lv_miss} of {len(lv)}", f"aim about {0.05 * len(lv):.0f}, drawdown {eur(drawdown)}", RED)}
+{kpi("Loss days", f"{int((lv['realized'] < 0).sum())} of {len(lv)}", f"deepest drawdown {eur(drawdown)}", RED)}
 </div>
 <div class='grid2'>
 <div>{card("P&L since launch, added up", pnl_chart)}{card(f"P&L per day ({label})", daily_chart)}</div>
-<div>{card("Each forecast, the same battery", cmp_html)}
-{card(f"Each day: expected down to a bad day, and what it earned ({label})", promise_live)}</div>
+<div>{card("Each forecast, the same battery", cmp_html)}</div>
 </div>"""
 
     # backtest track record
@@ -351,16 +306,7 @@ def model_pages(m):
     fig.update_yaxes(ticksuffix="%", range=[0, 105])
     month_chart = style(fig, 260)
 
-    # backtest risk
-    miss = bt["realized"] < bt["floor"]
-    risk_chart = style(promise_chart(bt), 380)
-    scatter_chart = style(surprise_scatter(bt), 380)
-    fig, grp, cuts = surprise_groups(bt)
-    groups_chart = style(fig, 380)
-    grp_rows = "".join(f"<tr><td>{g}</td><td class='n'>{v['n']}</td><td class='n'>{v['near']:.0%}</td>"
-                       f"<td class='n'>{v['below']:.1%}</td></tr>" for g, v in grp.items())
-
-    n, k = len(bt), int(miss.sum())
+    n = len(bt)
     back = {
         "Track record": f"""
 <div class='kpis'>
@@ -373,22 +319,6 @@ def model_pages(m):
 {card("Each forecast, the same battery", compare_table(bt_cmp, True, m) + "<p class='note'>Difference to the ensemble "
       "per day, p: Newey-West, Holm for the three.</p>")}
 {card(f"Share of perfect foresight by month ({label})", month_chart)}""",
-        "Risk": f"""
-<div class='kpis'>
-{kpi(f"Days below the 1 in 20 floor ({label})", f"{k / n:.1%}", f"{k} of {n} days, target 5%", RED)}
-{kpi("Kupiec test", f"p = {kupiec_p(k, n):.2f}", "Is the share of days below the floor 5%?", GREY)}
-{kpi("Average expected", eur(bt['expected'].mean()), "Per day", GREEN)}
-{kpi("Average earned", eur(bt['realized'].mean()), "Per day", ACCENT)}
-</div>
-{card("Each day: expected down to a bad day, and what it earned (red: below)", risk_chart)}
-<div class='grid2 even'>
-{card("Risk taken vs what happened", scatter_chart + "<p class='note'>Below the dotted line: worse than the bad day."
-      "</p>")}
-{card("Surprise on calm, normal and risky days", groups_chart + "<table><tr><th>Days</th><th class='n'>Days</th>"
-      f"<th class='n'>Within ±25 € of plan</th><th class='n'>Below the bad day</th></tr>{grp_rows}</table>"
-      f"<p class='note'>A third of the days each. Calm: a bad day at most {cuts[0]:.0f} € below expected, risky: over "
-      f"{cuts[1]:.0f} €.</p>")}
-</div>""",
     }
     return live, back, {"lv": lv, "pnl": pnl, "n": n}
 
@@ -396,37 +326,8 @@ def model_pages(m):
 pages = {m: model_pages(m) for m in MODELS}
 ens = pages["ensemble"][2]
 
-# fees and wear, from cost_backtest.py (ensemble plan)
 bt_dates = cmp_days.loc[~cmp_days["live"], "date"]
 bt_span = f"{bt_dates.min():%d %b %Y} to {bt_dates.max():%d %b %Y}"
-cs = pd.read_csv("results/cost_summary.csv")
-case_names = {"none": "No costs", "main": f"Fee + wear {WEAR:.0f} €/MWh", "wear 10": "Fee + wear 10 €/MWh",
-              "wear 40": "Fee + wear 40 €/MWh", "with tariffs": f"Fee + wear {WEAR:.0f} €/MWh + Energinet's tariffs"}
-cost_rows = "".join(
-    f"<tr><td>{case_names[r.case]}</td><td>{r.plan}</td><td class='n'>{eur(r.cost)}</td><td class='n'><b>{eur(r.net)}</b></td>"
-    f"<td class='n'>{r.sold_per_day:.2f}</td><td class='n'>{r.days_no_trade}</td><td class='n'>{r.loss_days}</td>"
-    f"<td class='n'>{'' if np.isnan(r.p) else f'{r.diff_per_day:+.2f} € (p {r.p:.3f})'}</td></tr>"
-    for r in cs.itertuples())
-main_after = cs[(cs["case"] == "main") & (cs["plan"] == "after the fact")].iloc[0]
-main_in = cs[(cs["case"] == "main") & (cs["plan"] == "in the plan")].iloc[0]
-gross_total = cs[cs["case"] == "none"].iloc[0]
-
-# loss limit, from limit_backtest.py (ensemble plan)
-lim = pd.read_csv("results/limit_summary.csv")
-lim_rows = "".join(
-    f"<tr><td>{'None' if r.limit == 'none' else str(r.limit) + ' €'}</td><td class='n'>{r.days_bound}</td>"
-    f"<td class='n'>{(r.share_of_no_limit - 1) * 100:+.1f}%</td>"
-    f"<td class='n'>{'' if r.limit == 'none' else ('< 0.001' if r.p < 0.001 else f'{r.p:.3f}')}</td>"
-    f"<td class='n'>{r.loss_days}</td><td class='n'>{eur(r.worst_day)}</td></tr>"
-    for r in lim.itertuples())
-lim2 = lim[lim["limit"] != "none"]
-fig = go.Figure(go.Bar(x=[f"{L} €" for L in lim2["limit"]], y=(lim2["share_of_no_limit"] - 1) * 100,
-                       marker=dict(color=RED, cornerradius=4), width=0.5,
-                       text=[f"{d} days" for d in lim2["days_bound"]], textposition="outside", cliponaxis=False,
-                       hovertemplate="Limit %{x}: %{y:.1f}% revenue<extra></extra>"))
-fig.update_yaxes(ticksuffix="%")
-fig.update_xaxes(title_text="Loss limit")
-limit_chart = style(fig, 300)
 
 now = datetime.now(timezone.utc)
 updated = now.strftime("%d %b %Y %H:%M UTC")
@@ -436,7 +337,6 @@ per_model = lambda page, tab: {m: pages[m][page][tab] for m in MODELS}
 live_tabs = {
     "Plan": per_model(0, "Plan"),
     "P&L": per_model(0, "P&L"),
-    "Stress tests": per_model(0, "Stress tests"),
     "Method": f"""
 {card("How it works", f'''
 <p>A simulated battery, no physical asset. Each day it is planned on one of my
@@ -444,29 +344,8 @@ live_tabs = {
 scored at the real day-ahead prices. Pick the forecast at the top; the ensemble is the default.</p>
 <p>The plan is a mixed-integer program: 2 MWh / 1 MW, 90% round trip, one cycle a day. It includes the Nord Pool fee and
 {WEAR:.0f} €/MWh wear, so it only trades when the spread pays for them. No grid tariffs or taxes.</p>
-<p>Risk: past days' forecast errors, scaled by an EWMA of their volatility, run through the plan. The P&L counts from
-{LAUNCH:%d %b %Y}.</p>''')}""",
+<p>The P&L counts from {LAUNCH:%d %b %Y}.</p>''')}""",
 }
-
-# day-ahead or reserves? the backtest from reserves.py
-rv = pd.read_csv("results/reserves_daily.csv", parse_dates=["date"])
-RV_OPTS = ["day-ahead", "FCR", "aFRR up", "mFRR up"]
-rv_cols = {"rule": ("The rule", INK), "FCR": ("FCR only", TEAL), "mFRR up": ("mFRR up only", GREY),
-           "aFRR up": ("aFRR up only", BEIGE), "day-ahead": ("Day-ahead only", ACCENT)}
-fig = go.Figure()
-for c, (name, colour) in rv_cols.items():
-    fig.add_trace(go.Scatter(x=rv["date"], y=rv[c].cumsum(), mode="lines", name=name,
-                             line=dict(color=colour, width=3 if c == "rule" else 1.8),
-                             hovertemplate=f"{name}: %{{y:,.0f}} €<extra></extra>"))
-fig.update_yaxes(tickformat=",.0f", ticksuffix=" €")
-rv_chart = style(fig, 380)
-rv_m, rv_t = nw_t(rv["rule"] - rv["day-ahead"])
-rv_month = rv.groupby(rv["date"].dt.to_period("M"))[RV_OPTS + ["rule"]].mean()
-rv_rows = "".join(f"<tr><td>{p.strftime('%b %Y')}</td>" + "".join(
-    f"<td class='n'{' style=\'font-weight:600\'' if c == 'rule' else ''}>{r[c]:,.0f}</td>" for c in RV_OPTS + ["rule"])
-    + "</tr>" for p, r in rv_month.iterrows())
-picks = rv["pick"].value_counts()
-rv_span = f"{rv['date'].min():%d %b %Y} to {rv['date'].max():%d %b %Y}"
 
 # what does it cost to help energinet? opportunity/RULES.md, results from opportunity/opportunity.py
 op = pd.read_csv("opportunity/results/daily.csv", parse_dates=["date"])
@@ -486,46 +365,10 @@ op_span = f"{op['date'].min():%d %b %Y} to {op['date'].max():%d %b %Y}"
 
 backtest_tabs = {
     "Track record": per_model(1, "Track record"),
-    "Risk": per_model(1, "Risk"),
-    "Costs": f"""
-<div class='kpis'>
-{kpi("Before costs", eur(gross_total['net']), f"{gross_total['sold_per_day']:.2f} MWh sold a day", GREY)}
-{kpi("Costs", eur(main_in['cost']), f"{main_in['cost'] / main_in['revenue']:.0%} of the revenue", RED)}
-{kpi("After costs", eur(main_in['net']), f"{eur(main_in['net_per_day'])} a day", GREEN)}
-{kpi("Days it doesn't trade", str(main_in['days_no_trade']), f"loss days down from {main_after['loss_days']} to {main_in['loss_days']}", TEAL)}
-</div>
-{card(f"Fees and wear, {bt_span}, ensemble plan",
-      "<table><tr><th>Costs</th><th>Plan</th><th class='n'>Costs</th><th class='n'>After costs</th>"
-      "<th class='n'>MWh sold a day</th><th class='n'>Days no trade</th><th class='n'>Loss days</th>"
-      f"<th class='n'>In the plan vs after (per day)</th></tr>{cost_rows}</table>"
-      "<p class='note'>After the fact: costs taken off afterwards. In the plan: it only trades when the spread pays "
-      "for them. Wear is an assumption, sources in the README. p: Newey-West.</p>")}""",
-    "Day-ahead or reserves?": f"""
-<div class='kpis'>
-{kpi("The rule", eur(rv['rule'].mean()), "a day, the market that paid most yesterday", GREEN)}
-{kpi("Day-ahead only", eur(rv['day-ahead'].mean()), "a day, after fees and wear", ACCENT)}
-{kpi("FCR only", eur(rv['FCR'].mean()), "a day", TEAL)}
-{kpi("Perfect foresight", eur(rv['best'].mean()), "a day, in hindsight", GREY)}
-</div>
-{card(f"Where should a DK1 battery earn? Cumulative, {rv_span}, 1 MW", rv_chart +
-      f"<p class='note'>The rule beats day-ahead only by {eur(rv_m)} a day (t = {rv_t:.1f}).</p>")}
-<div class='grid2 even'>
-{card("Per day, by month (€)", "<table><tr><th>Month</th><th class='n'>Day-ahead</th><th class='n'>FCR</th>"
-      f"<th class='n'>aFRR up</th><th class='n'>mFRR up</th><th class='n'>The rule</th></tr>{rv_rows}</table>")}
-{card("How it works, and why it is too good", f'''
-<p>Each day the battery does one thing: day-ahead trading, or 1 MW in FCR, aFRR up or mFRR up. Rule, fixed in
-advance: <b>tomorrow goes to the market that paid most today</b>.</p>
-<p><b>Weak spots</b></p>
-<ul>
-<li>Price taker: the DK1 FCR market is only about 7 MW, so a real bid would move the price.</li>
-<li>aFRR prices have fallen a lot as batteries joined.</li>
-<li>No activation energy, wear on reserves or state of charge.</li>
-</ul>''')}
-</div>""",
     "Helping Energinet": f"""
 <div class='kpis'>
 {kpi("Split day", eur(op['split day'].mean()), "a day, capacity chosen at 07:15, day-ahead at 10:30", GREEN)}
-{kpi("Whole day, one market", eur(op['whole day'].mean()), "a day, the rule in the tab before", INK)}
+{kpi("Whole day, one market", eur(op['whole day'].mean()), "a day, the market that paid most the day before", INK)}
 {kpi("Day-ahead only", eur(op['day-ahead only'].mean()), "a day, after fees and wear", ACCENT)}
 {kpi("Held for Energinet", f"{op_mwh.sum():.0f} MW-hours", f"a day: FCR {op_mwh['MWh FCR']:.0f}, aFRR {op_mwh['MWh aFRR up']:.0f}, mFRR {op_mwh['MWh mFRR up']:.0f}", TEAL)}
 </div>
@@ -542,16 +385,8 @@ prices. At 10:30 the price forecast plans day-ahead trading in the power and cha
 <p>A first version chose the capacity on the 10:30 forecast, which isn't out at 07:15. It gave
 {eur(op['split, forecast at 07:15 (not possible)'].mean())} a day; the honest version gives {eur(op['split day'].mean())}.</p>
 <p>Holding capacity needs charge: a full hour for aFRR and mFRR, 15 minutes each way for FCR.</p>
-<p>The split day beats one market a day by {eur(op_m)} a day (Newey-West t = {op_t:.1f}). Same weak spots as the tab
-before: price taker, and no activation energy or its wear.</p>''')}
-</div>""",
-    "Loss limit": f"""
-<div class='grid2'>
-{card("Revenue given up for each loss limit", limit_chart)}
-{card(f"Loss limit backtest, {bt_span}, ensemble plan",
-      "<table><tr><th>Limit</th><th class='n'>Days it binds</th><th class='n'>Revenue</th><th class='n'>p</th>"
-      f"<th class='n'>Loss days</th><th class='n'>Worst day</th></tr>{lim_rows}</table>"
-      "<p class='note'>The limit is on the average of the worst 5% of scenarios. Before fees and wear.</p>")}
+<p>The split day beats one market a day by {eur(op_m)} a day (Newey-West t = {op_t:.1f}). Price taker, and no
+activation energy or its wear.</p>''')}
 </div>""",
 }
 
@@ -622,15 +457,7 @@ def render(title, tabs, link, foot=""):
   .key .kb {{ width: 22px; height: 6px; border-radius: 3px; background: #e7e5e4; display: inline-block; margin-left: 8px; }}
   .key .kd + .kb, .key .kb + .kd {{ margin-left: 8px; }}
   .check {{ color: {GREY}; font-size: 14px; }}
-  .ticket .order {{ padding: 10px 0; border-bottom: 1px solid {LINE}; }}
-  .ticket .sub {{ color: {GREY}; font-size: 13px; }}
-  .rbar {{ position: relative; height: 24px; margin-top: 2px; }}
-  .rbar .rr {{ position: absolute; top: 8px; height: 10px; border-radius: 5px; }}
-  .rbar .rm {{ position: absolute; top: 6px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
               border: 2px solid #ffffff; }}
-  .rbar .rbad {{ position: absolute; top: 8px; height: 10px; width: 3%; border-radius: 5px; background: {RED}; }}
-  .rbar .rl {{ position: absolute; top: 4px; font-size: 12px; color: {GREY}; white-space: nowrap; }}
-  .rbar .rz {{ position: absolute; top: 2px; bottom: 2px; border-left: 1px dashed {BEIGE}; }}
   @media (max-width: 900px) {{ .grid2, .grid2.even {{ grid-template-columns: 1fr; }} header .links {{ margin-left: 0; }} }}
   table {{ border-collapse: collapse; width: 100%; font-size: 14px; }}
   th, td {{ text-align: left; padding: 7px 8px 7px 0; border-bottom: 1px solid {LINE}; }}
@@ -852,293 +679,47 @@ def finding():
             f"(<a href='backtest.html#tab-t{list(backtest_tabs).index(tab)}'>{tab}</a>).</p>")
 
 
-MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-
-def level_card(r):
-    if not (r / "level_check.csv").exists():
-        return ""
-    lc = pd.read_csv(r / "level_check.csv")
-    f = go.Figure(go.Bar(x=lc["year"].astype(str), y=100 * lc["in_90"], marker_color=INK, showlegend=False,
-                         customdata=100 * lc["in_50"],
-                         hovertemplate="%{y:.0f}% of months inside 5% to 95%, %{customdata:.0f}% inside 25% to 75%"
-                                       "<extra></extra>"))
-    f.add_hline(y=90, line=dict(color=ACCENT, width=2, dash="dot"))
-    f.update_yaxes(ticksuffix="%", range=[0, 105])
-    return card("Month levels, 12 months ahead: months inside the 5% to 95% band",
-                style(f, 220, hover="closest")
-                + "<p class='note'>Started from the last month, not the forward, with the model fitted on earlier "
-                  "months only. Dotted: 90%. Could be improved: there is no free history of DK1 forward prices to "
-                  "start from instead.</p>")
-
-
-def years_strips(r):
-    """each 12 months from Dec 2018 to Nov 2026: where the real value fell in the paths"""
-    if not (r / "years.csv").exists():
-        return ""
-    ys = pd.read_csv(r / "years.csv")
-    for c in ["in_90", "in_50"]:
-        ys[c] = ys[c].astype(str).str.lower() == "true"
-    out = ""
-    for meas in dict.fromkeys(ys["measure"]):
-        part = ys[ys["measure"] == meas]
-        f = go.Figure()
-        for model in dict.fromkeys(part["model"]):
-            q = part[part["model"] == model]
-            col = [GREEN if a else ("#9fd3a8" if b else RED) for a, b in zip(q["in_50"], q["in_90"])]
-            f.add_trace(go.Scatter(x=q["year"].astype(str), y=[f"{model}  {q['in_90'].sum()}/{len(q)}"] * len(q),
-                                   mode="markers", showlegend=False,
-                                   marker=dict(symbol="square", size=26, color=col),
-                                   customdata=100 * q["below_real"],
-                                   hovertemplate="%{customdata:.0f}% of paths below the real value<extra></extra>"))
-        f.update_yaxes(autorange="reversed", showgrid=False, ticksuffix="  ")
-        f.update_xaxes(showgrid=False)
-        out += card(meas[0].upper() + meas[1:], style(f, 130, top=10, hover="closest"))
-    return (f"<div class='grid2'><div>{out}</div>"
-            + card("Eight years", "<p>The same check for each 12 months to November, 2019 to 2026, with b, the drift "
-                   "and the spread factor from earlier months only. 100 paths a year.</p>"
-                   "<p>Dark green: the real value in the paths' middle half. Light green: between 5% and 95%. "
-                   "Red: outside. Right paths give about 7 of 8 inside and 4 of 8 in the middle half.</p>")
-            + "</div>")
-
-
-def value_tabs():
-    """value.html: what a 1 MW / 2 MWh battery is worth in 2027 from the forward prices of one day (value/)"""
-    r = Path("value/results")
-    v = pd.read_csv(r / "value.csv").set_index("value")
-    fm, pm = pd.read_csv(r / "forward_months.csv"), pd.read_csv(r / "paths_months.csv")
-    vm, g = pd.read_csv(r / "value_months.csv"), pd.read_csv(r / "greeks.csv")
-    hd, hs = pd.read_csv(r / "hedge.csv").set_index("hedge"), pd.read_csv(r / "hedge_sizes.csv")
-    sp = pd.read_csv(r / "spread_model.csv").iloc[0]
-    vp = pd.read_csv(r / "value_paths.csv")
-    day = pd.Timestamp(fm["trade_date"].iloc[0])
-    tot, intr, dr = v.loc["total"], v.loc["intrinsic"], v.loc["total with drift"]
-    share = [i for i in v.index if i.startswith("total at")][0]
-    mix = v.loc[[i for i in v.index if i.startswith("with reserves")][0]]
-    mk = pd.read_csv(r / "value_markets.csv")
-    rp = pd.read_csv(r / "value_reserve_prices.csv")
-    rc = pd.read_csv(r / "value_reserve_costs.csv")
-    trend_k = 1 + mk["last_year_change"].iloc[1:].to_numpy()
-    code = "https://codeberg.org/jacobazu/dk1-battery-trade/src/branch/main/value"
-
-    # forward per month and where the paths' month averages land
-    f1 = go.Figure()
-    f1.add_trace(go.Bar(x=MONTHS, y=pm["p95"] - pm["p5"], base=pm["p5"], marker_color=LINE, name="Paths, 5% to 95%",
-                        customdata=pm["p95"], hovertemplate="%{base:.0f} to %{customdata:.0f} €/MWh<extra></extra>"))
-    f1.add_trace(go.Scatter(x=MONTHS, y=fm["price"], mode="lines+markers", line=dict(color=ACCENT, width=2),
-                            marker=dict(size=8), name="Forward", hovertemplate="%{y:.1f} €/MWh<extra></extra>"))
-    f1.update_yaxes(ticksuffix=" €")
-
-    # value per month: on the forward curve, and over the paths
-    f2 = go.Figure()
-    f2.add_trace(go.Bar(x=MONTHS, y=vm["intrinsic"], marker_color=BEIGE, name="On the forward curve",
-                        hovertemplate="%{y:,.0f} €<extra></extra>"))
-    f2.add_trace(go.Bar(x=MONTHS, y=vm["total"], marker_color=ACCENT, name="Over the paths, 5% to 95%",
-                        error_y=dict(type="data", symmetric=False, array=vm["p95"] - vm["total"],
-                                     arrayminus=vm["total"] - vm["p5"], color=GREY, thickness=1, width=3),
-                        hovertemplate="%{y:,.0f} €<extra></extra>"))
-    f2.add_trace(go.Scatter(x=MONTHS, y=vm["with_reserves"], mode="markers", name="With reserves",
-                            marker=dict(color=INK, size=9, symbol="line-ew-open", line=dict(width=3)),
-                            hovertemplate="%{y:,.0f} €<extra></extra>"))
-    f2.update_layout(bargap=0.3, bargroupgap=0.08)
-    f2.update_yaxes(ticksuffix=" €")
-
-    # with reserves: which market the days go to, and what each brings
-    f5 = go.Figure(go.Bar(x=mk["market"], y=mk["income"], marker_color=[ACCENT, INK, INK, INK], showlegend=False,
-                          customdata=100 * mk["share_of_days"], text=[f"{x:.0%} of days" for x in mk["share_of_days"]],
-                          textposition="outside", cliponaxis=False,
-                          hovertemplate="%{y:,.0f} € a year, %{customdata:.0f}% of days<extra></extra>"))
-    f5.update_yaxes(ticksuffix=" €")
-
-    # value with reserves if reserve prices are k times last year's
-    sc, tr = rp[rp["reserve_prices"] != "trend"].copy(), rp[rp["reserve_prices"] == "trend"].iloc[0]
-    sc["k"] = 100 * sc["reserve_prices"].astype(float)
-    f6 = go.Figure()
-    f6.add_trace(go.Scatter(x=sc["k"], y=sc["per_day"], mode="lines+markers", line=dict(color=INK, width=2),
-                            marker=dict(size=8), name="With reserves", customdata=100 * sc["reserve_days"],
-                            hovertemplate="%{y:,.0f} € a day, %{customdata:.0f}% of days in reserves<extra></extra>"))
-    f6.add_hline(y=v.loc[share, "per_day"], line=dict(color=ACCENT, width=2, dash="dot"))
-    f6.add_annotation(x=0, y=v.loc[share, "per_day"], xanchor="left", yanchor="bottom", showarrow=False,
-                      text="day-ahead only", font=dict(color=ACCENT, size=12))
-    f6.add_trace(go.Scatter(x=[100], y=[tr["per_day"]], mode="markers", name="Last year's change once more",
-                            marker=dict(color=ACCENT, size=11, symbol="diamond"),
-                            hovertemplate="%{y:,.0f} € a day<extra></extra>"))
-    f6.update_xaxes(ticksuffix="%")
-
-    # value with reserves if each reserve day delivers some MWh
-    f7 = go.Figure(go.Scatter(x=rc["mwh_a_day"], y=rc["per_day"], mode="lines+markers", line=dict(color=INK, width=2),
-                              marker=dict(size=8), showlegend=False, customdata=100 * rc["reserve_days"],
-                              hovertemplate="%{y:,.0f} € a day, %{customdata:.0f}% of days in reserves<extra></extra>"))
-    f7.add_hline(y=v.loc[share, "per_day"], line=dict(color=ACCENT, width=2, dash="dot"))
-    f7.add_annotation(x=0, y=v.loc[share, "per_day"], xanchor="left", yanchor="bottom", showarrow=False,
-                      text="day-ahead only", font=dict(color=ACCENT, size=12))
-    f7.update_xaxes(ticksuffix=" MWh")
-    f7.update_yaxes(ticksuffix=" €", rangemode="tozero")
-    f6.update_yaxes(ticksuffix=" €", rangemode="tozero")
-
-    value_tab = f"""
-<div class='kpis'>
-{kpi("Day-ahead, each day's prices known", f"{tot['per_day']:,.0f} € a day", f"{intr['per_day']:,.0f} on the forward curve; 1 year in 20 below {tot['year_p5']:,.0f} € a year", ACCENT)}
-{kpi("If spreads keep growing", f"{dr['per_day']:,.0f} € a day", f"1 year in 20 below {dr['year_p5']:,.0f} € a year", GREY)}
-{kpi("With reserves", f"{mix['per_day']:,.0f} € a day", f"1 year in 20 below {mix['year_p5']:,.0f} € a year", INK)}
-{kpi("Reserve days", f"{1 - mk['share_of_days'].iloc[0]:.0%}", "of the year", GREY)}
-</div>
-<div class='grid2 even'>
-{card(f"Forward price per month, {day:%d %b %Y}", style(f1, 300))}
-{card("Value per month, after fees and wear", style(f2, 300))}
-</div>
-<div class='grid2 even'>
-{card("With reserves: income by market over the year", style(f5, 300, hover="closest"))}
-{card("If reserve prices are a share of Dec 2025 to Nov 2026", style(f6, 300, hover="closest"))}
-</div>
-<div class='grid2 even'>
-{card("If aFRR and mFRR days deliver energy: MWh a day, with wear and the 10% loss", style(f7, 300, hover="closest"))}
-{card("Reserves rest on an assumption", "<p>2027 reserve prices look like Dec 2025 to Nov 2026. Each day the battery "
-      "takes the market that paid most the day before. It is paid the clearing price.</p>"
-      f"<p>FCR days deliver what the grid frequency asked for (netztransparenz.de, Dec 2025 to Nov 2026), with wear "
-      f"and the loss bought back: {mk['energy_cost_a_day'].iloc[1]:,.0f} € a day. For aFRR and mFRR the energy is "
-      "not in the public data, so it is shown on a scale; what it is paid is left out.</p>"
-      "<p>Over the last year aFRR up fell "
-      f"{1 - trend_k[1]:.0%}, FCR changed {trend_k[0] - 1:+.0%} and mFRR up {trend_k[2] - 1:+.0%}.</p>"
-      f"<p>Day-ahead days count at {share.split()[2]} of perfect foresight, what the battery's own plan reaches "
-      "in the backtest.</p>")}
-</div>"""
-
-    # hedge: income over the year with and without the forwards sold
-    F, hrs = fm["price"].to_numpy(), fm["hours"].to_numpy()
-    y = vp["year"].to_numpy()
-    pay = (F - vp[[f"price_{m}" for m in range(1, 13)]].to_numpy()) * hrs
-    mq = {"Jan 2027": [1], "Feb 2027": [2], "Mar 2027": [3], "Q2 2027": [4, 5, 6], "Q3 2027": [7, 8, 9],
-          "Q4 2027": [10, 11, 12]}
-    sold = hs[hs["hedge"] == "months and quarters"].set_index("contract")["mw_sold"]
-    hedged = y + sum(sold[c] * pay[:, [m - 1 for m in ms]].sum(axis=1) for c, ms in mq.items())
-    bins = dict(start=min(y.min(), hedged.min()) // 10000 * 10000, size=10000)
-    f3 = go.Figure()
-    f3.add_trace(go.Histogram(x=y, xbins=bins, marker_color=BEIGE, name="No hedge",
-                              hovertemplate="%{y} paths<extra></extra>"))
-    f3.add_trace(go.Histogram(x=hedged, xbins=bins, marker_color=ACCENT, opacity=0.75, name="Forwards sold",
-                              hovertemplate="%{y} paths<extra></extra>"))
-    f3.update_layout(barmode="overlay")
-    f3.update_xaxes(ticksuffix=" €")
-
-    f4 = go.Figure(go.Bar(x=sold.index, y=sold.to_numpy(), marker_color=ACCENT, showlegend=False,
-                          text=[f"{x:.3f}" for x in sold], textposition="outside", cliponaxis=False,
-                          hovertemplate="%{y:.3f} MW<extra></extra>"))
-    f4.update_yaxes(ticksuffix=" MW")
-
-    no, mqh, yo = hd.loc["none"], hd.loc["months and quarters"], hd.loc["year only"]
-    nr, mr = hd.loc["none, with reserves"], hd.loc["months and quarters, with reserves"]
-    year_mw = hs[hs["hedge"] == "year only"]["mw_sold"].iloc[0]
-    hedge_tab = f"""
-<div class='kpis'>
-{kpi("Income variance removed", f"{mqh['variance_cut']:.0%}", f"months and quarters sold; year only {yo['variance_cut']:.0%}", ACCENT)}
-{kpi("Bad year, no hedge", f"{no['bad_case']:,.0f} €", "below the mean, 1 year in 20", GREY)}
-{kpi("Bad year, hedged", f"{mqh['bad_case']:,.0f} €", "below the mean, 1 year in 20", INK)}
-{kpi("All 2027 forwards up 1 €/MWh", f"{g['delta_mwh'].sum():+,.0f} €", "change in value", GREY)}
-</div>
-<div class='grid2'>
-{card(f"Income in 2027, {len(y)} paths", style(f3, 320))}
-{card("MW sold of each forward", style(f4, 320, hover="closest")
-      + f"<p class='note'>Or the year contract only: {year_mw:.3f} MW.</p>")}
-</div>
-<p class='note'>With reserves the forwards remove {mr['variance_cut']:.0%} of the variance: a bad year
-{nr['bad_case']:,.0f} € below the mean unhedged, {mr['bad_case']:,.0f} € hedged.</p>"""
-
-    # check: both attempts against the last 12 months
-    ck = pd.concat([pd.read_csv(r / f).assign(attempt=name)
-                    for name, f in [("First attempt", "check.csv"), ("Second attempt", "check2.csv")]])
-    strips = ""
-    for meas in dict.fromkeys(ck["measure"]):
-        part = ck[ck["measure"] == meas]
-        pct = "below zero" in meas
-        k = 100 if pct else 1
-        fmt = (lambda x: f"{100 * x:.1f}%") if pct else (lambda x: f"{x:,.0f}")
-        f = go.Figure()
-        for _, row in part.iterrows():
-            col = GREEN if str(row["passed"]).lower() == "true" else RED
-            f.add_trace(go.Scatter(x=[k * row["p5"], k * row["p95"]], y=[row["attempt"]] * 2, mode="lines",
-                                   line=dict(color=col, width=10), showlegend=False,
-                                   hovertemplate=f"paths 5% to 95%: {fmt(row['p5'])} to {fmt(row['p95'])}<extra></extra>"))
-            f.add_trace(go.Scatter(x=[k * row["p50"]], y=[row["attempt"]], mode="markers", showlegend=False,
-                                   marker=dict(color="#ffffff", size=9, line=dict(color=col, width=2)),
-                                   hovertemplate=f"paths, median {fmt(row['p50'])}<extra></extra>"))
-        real = part["real"].iloc[0]
-        f.add_vline(x=k * real, line=dict(color=INK, width=2))
-        f.add_annotation(x=k * real, y=1.0, yref="paper", yanchor="bottom", text=f"real {fmt(real)}",
-                         showarrow=False, font=dict(color=INK, size=12))
-        lo, hi = k * min(part["p5"].min(), real), k * max(part["p95"].max(), real)
-        f.update_yaxes(autorange="reversed", showgrid=False, ticksuffix="  ")
-        f.update_xaxes(ticksuffix="%" if pct else "", range=[lo - 0.04 * (hi - lo), hi + 0.04 * (hi - lo)])
-        strips += card(meas[0].upper() + meas[1:], style(f, 140, top=24, hover="closest"))
-    about = (f"<p>The gaps between hours grow {sp['b']:.2f} as fast as the price level, the same in every year, and "
-             f"each year's gaps are a further {sp['spread_factor_sd']:.0%} up or down (one standard deviation). "
-             f"Measured on DK1 prices {(pd.Period(sp['from'], 'M') - 24).strftime('%b %Y')} to {pd.Period(sp['to'], 'M').strftime('%b %Y')}, "
-             "each month against the same month two years before. "
-             "In the 2021-22 gas crisis the gaps grew fully with the level.</p>"
-             "<p>First attempt: gaps grow fully with the level. The value and the hedge use the second.</p>"
-             f"<p>With drift: at the same level the gaps also grew {np.exp(sp['two_year_drift']) - 1:.0%} every two "
-             "years. Shown on the Value tab as a second number.</p>"
-             f"<p>Code: <a href='{code}'>value/</a>.</p>")
-    check_tab = f"""
-<div class='grid2'>
-<div>{strips}
-<p class='note'>Dec 2025 to Nov 2026 at its real monthly prices, weeks drawn from the two years before, 200 paths.
-Bar: the paths' 5% to 95%, green if the real value is inside it, red if not. Dot: the paths' median.</p></div>
-{card("The assumption", about)}
-</div>{years_strips(r)}<div class='grid2'>{level_card(r)}</div>"""
-    return {"Value": value_tab, "Hedge": hedge_tab, "Check": check_tab}
-
-
 live_tabs = {k: v for k, v in [*[(k, v) for k, v in live_tabs.items() if k != "Method"],
                                 ("Helping Energinet", live_split()), ("Method", live_tabs["Method"])]}
 
 Path("docs").mkdir(exist_ok=True)
 Path("docs/index.html").write_text(
-    render("DK1 battery trading", live_tabs, "<a href='backtest.html'>Backtest</a><a href='value.html'>2027 value</a>",
+    render("DK1 battery trading", live_tabs, "<a href='backtest.html'>Backtest</a>",
            finding()), encoding="utf-8")
 Path("docs/backtest.html").write_text(
     render("DK1 battery trading: backtest", backtest_tabs,
-           "<a href='index.html'>Live page</a><a href='value.html'>2027 value</a>",
+           "<a href='index.html'>Live page</a>",
            f"<p>Backtest, {bt_span}. Each day was planned on a forecast made without that day's prices, but the "
            f"forecasts were made afterwards. The live P&L is on the <a href='index.html'>main page</a>.</p>"),
     encoding="utf-8")
 print(f"docs/index.html: {len(ens['lv'])} live days, P&L {eur(ens['pnl'].iloc[-1]) if len(ens['lv']) else '-'} "
       f"(ensemble), next plan {latest:%d %b %Y}")
 print(f"docs/backtest.html: {ens['n']} backtest days")
-if "energy_cost_a_day" in pd.read_csv("value/results/value_markets.csv").columns:
-    Path("docs/value.html").write_text(
-        render("DK1 battery: what is it worth in 2027?", value_tabs(),
-               "<a href='index.html'>Live page</a><a href='backtest.html'>Backtest</a>",
-               "<p>Valued from the DK1 forward prices of one day. A 1 MW / 2 MWh battery, one cycle a day, "
-               "day-ahead, or reserves on the days they paid more, after Nord Pool's fee and wear.</p>"),
-        encoding="utf-8")
-    print("docs/value.html")
-
 # summary for the desk page (jacobq.dk/desk), which pulls every project into one book
 d_all = runs["ensemble"]
 d_done = d_all.dropna(subset=["realized"])
 d_live, d_next = d_done[d_done["live"]], d_all.iloc[-1]
-k_bad, n_bad = int((d_done["realized"] < d_done["floor"]).sum()), len(d_done)
-rate = k_bad / n_bad
 planned = d_next["date"] == latest and pd.isna(d_next["realized"])
 if planned:
     qn = np.where(np.abs(d_next["q"]) < 1e-6, 0, d_next["q"])
     position = f"Buy {hours(windows(qn < 0))}, sell {hours(windows(qn > 0))}" if (qn != 0).any() else "No trade"
 share_live = d_live["realized"].sum() / d_live["perfect"].sum()
+d_bt = d_done[~d_done["live"]]
+share_bt = d_bt["realized"].sum() / d_bt["perfect"].sum()
 desk = {
     "name": "Battery, day-ahead", "url": "https://jacobq.dk/dk1-battery-trade/",
     "updated": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%MZ"),
     "status": {"ok": bool(planned), "text": f"Plan for {latest:%a %d %b} saved" if planned else f"No plan for {latest:%a %d %b}"},
-    "tomorrow": {"date": f"{latest:%Y-%m-%d}", "position": position, "expected": round(float(d_next["expected"])),
-                 "bad": round(float(d_next["floor"]))} if planned else None,
+    "tomorrow": {"date": f"{latest:%Y-%m-%d}", "position": position, "expected": round(float(d_next["expected"]))}
+    if planned else None,
     "pnl": {"dates": d_live["date"].dt.strftime("%Y-%m-%d").tolist(), "daily": d_live["realized"].round(2).tolist(),
-            "expected": d_live["expected"].round(2).tolist(), "floor": d_live["floor"].round(2).tolist()},
+            "expected": d_live["expected"].round(2).tolist()},
     # tomorrow hour by hour: MWh (+ sell, - buy) and the forecast price
     "plan": {"q": np.round(qn, 2).tolist(), "price": np.round(d_next["f"], 1).tolist()} if planned else None,
     # x on a scale from lo to hi, aim marks the promise; the desk page draws each as a bar
-    "checks": [{"name": "Bad days, aim 5%", "value": f"{rate:.1%}", "x": round(100 * rate, 2), "aim": 5, "lo": 0, "hi": 15,
-                "light": "green" if rate <= 0.065 else "amber" if rate <= 0.09 else "red"},
-               {"name": "Of perfect foresight", "value": f"{share_live:.0%}", "x": round(100 * share_live, 1), "aim": 94, "lo": 50, "hi": 100,
-                "light": "green" if share_live >= 0.85 else "amber"}],
+    # the aim is the backtest's share
+    "checks": [{"name": "Of perfect foresight", "value": f"{share_live:.0%}", "x": round(100 * share_live, 1),
+                "aim": round(100 * share_bt), "lo": 50, "hi": 100,
+                "light": "green" if share_live >= share_bt - 0.05 else "amber"}],
 }
 Path("docs/desk.json").write_text(json.dumps(desk, ensure_ascii=False), encoding="utf-8")
