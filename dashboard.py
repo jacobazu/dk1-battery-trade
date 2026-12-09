@@ -210,8 +210,8 @@ def day_chart(x):
 
 
 def days_strip(days, paid):
-    """every day as a row of 24 hours: the colour is the reserve held (or the day-ahead trade where none is held),
-    a triangle marks any day-ahead trade that hour, up for a sale, down for a buy"""
+    """every day as a row of 24 hours, coloured by what most of the 1 MW did. a smaller day-ahead trade in an hour
+    that went to a reserve gets a triangle, up for a sale, down for a buy"""
     keys = list(SPLIT)
     names, z, txt, sells, buys = [], [], [], ([], []), ([], [])
     for d in pd.date_range(min(days), max(days))[::-1]:
@@ -221,14 +221,15 @@ def days_strip(days, paid):
         x = days[d]
         q = x["q"] if x["q"] is not None else np.zeros(24)
         parts = np.column_stack([x["cap"], np.clip(q, 0, None), np.clip(-q, 0, None)])
-        held = x["cap"].max(axis=1) >= 0.05
-        top = np.where(held, x["cap"].argmax(axis=1), np.where(parts.max(axis=1) < 0.05, 5, parts.argmax(axis=1)))
+        top = np.where(parts.max(axis=1) < 0.05, 5, parts.argmax(axis=1))
         s = paid.get(d)
         name = f"{d:%a %d %b}   " + (eur(s) if s is not None else "not paid yet")
         names.append(name)
         z.append(top.tolist())
         txt.append([", ".join(f"{k} {v:.2f}" for k, v in zip(keys[:5], parts[h]) if v >= 0.01) or "idle" for h in range(24)])
         for h in range(24):
+            if top[h] in (3, 4):   # the trade already has the hour's colour
+                continue
             if q[h] >= 0.05:
                 sells[0].append(h); sells[1].append(name)
             elif q[h] <= -0.05:
@@ -237,10 +238,10 @@ def days_strip(days, paid):
     scale = [[s, SPLIT[keys[i]]] for i in range(n) for s in (i / n, (i + 1) / n)]
     fig = go.Figure(go.Heatmap(z=z, y=names, x=list(range(24)), text=txt, zmin=-0.5, zmax=n - 0.5, colorscale=scale,
                                showscale=False, xgap=2, ygap=4, hovertemplate="%{x}:00, %{text} MW<extra>%{y}</extra>"))
-    for k in ["FCR", "aFRR up", "mFRR up", "idle"]:   # legend
+    for k in keys:   # legend
         fig.add_trace(go.Bar(x=[None], y=[None], name=k, marker_color=SPLIT[k], showlegend=True))
-    for (hx, hy), sym, k, label in [(sells, "triangle-up", "sell", "sold day-ahead"),
-                                     (buys, "triangle-down", "buy", "bought day-ahead")]:
+    for (hx, hy), sym, k, label in [(sells, "triangle-up", "sell", "smaller sale"),
+                                     (buys, "triangle-down", "buy", "smaller buy")]:
         fig.add_trace(go.Scatter(x=hx, y=hy, mode="markers", name=label, hoverinfo="skip",
                                  marker=dict(symbol=sym, size=9, color=SPLIT[k], line=dict(color="#ffffff", width=1))))
     fig.update_xaxes(tickvals=list(range(0, 24, 3)), ticktext=[f"{v:02d}:00" for v in range(0, 24, 3)])
