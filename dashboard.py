@@ -843,51 +843,6 @@ def live_split():
         "<a href='backtest.html'>backtest tab Helping Energinet</a>). Price taker, no activation energy.</p>")
 
 
-# solar panel with the battery as its buffer, solar/RULES.md, results from solar/solar.py
-def solar_tab():
-    sm = pd.read_csv("solar/results/summary.csv").iloc[0]
-    dl = pd.read_csv("solar/results/daily.csv", parse_dates=["date"])
-    names = {"A": "A: no battery, errors at the imbalance price", "B": "B: battery as buffer, day-ahead only",
-             "C": "C: B plus Energinet's reserves"}
-    cols = {"A": GREY, "B": ACCENT, "C": GREEN}
-    month = dl.groupby(dl["date"].dt.to_period("M"))[["A €", "B €", "C €"]].mean()
-    fig = go.Figure()
-    for k in "ABC":
-        fig.add_bar(x=month.index.strftime("%b %Y"), y=month[f"{k} €"], name=names[k], marker_color=cols[k],
-                    hovertemplate="%{x}: %{y:,.0f} € a day<extra></extra>")
-    fig.update_layout(barmode="group", yaxis_title="€ a day")
-    hit = go.Figure()
-    for k in "ABC":
-        hit.add_bar(y=[names[k]], x=[100 * sm[f"{k} sun hours past the battery"]], orientation="h", marker_color=cols[k],
-                    showlegend=False, hovertemplate="%{x:.1f}% of sun hours<extra></extra>")
-    hit.add_vline(x=5, line=dict(color=RED, dash="dot"), annotation_text="aim 1 in 20", annotation_position="top")
-    hit.update_xaxes(ticksuffix="%", range=[0, 100])
-    hit.update_yaxes(autorange="reversed")
-    wins = "C wins" if sm["C wins"] else "C doesn't win"
-    return f"""
-<div class='kpis'>
-{kpi("A: no battery", eur(sm['A € a day']), f"a day, imbalance {eur(sm['A imbalance € a day'])} a day", GREY)}
-{kpi("B: buffer, day-ahead only", eur(sm['B € a day']), f"a day, {eur(sm['B minus A'])} more than A (t = {sm['B newey-west t']:.1f})", ACCENT)}
-{kpi("C: buffer and reserves", eur(sm['C € a day']), f"a day, {eur(sm['C minus A'])} more than A (t = {sm['newey-west t']:.1f})", GREEN)}
-{kpi("Main test", wins, "C against A, Newey-West t > 2", INK)}
-</div>
-{card("€ a day, by month", style(fig, 340))}
-{card("Sun hours where an error still went past the battery", style(hit, 200) +
-      "<p class='note'>A has no battery, so every error is settled. The aim is at most 1 in 20. "
-      "Missed by B and C: errors bigger than the buffer, and a battery fuller or emptier than planned after covering "
-      "one, so a later trade can't be made in full.</p>")}
-<p class='note'>Backtest, {sm['first']} to {sm['last']}, {int(sm['days'])} days. A 1 MWp panel that produces like DK1's
-average solar, the 1 MW / 2 MWh battery and a shared 1 MW grid connection. The battery keeps room and charge for the
-1 in 20 worst solar error each hour, measured on earlier days, and covers the error as it happens; the rest is settled
-at Energinet's imbalance price. Rules:
-<a href="https://codeberg.org/jacobazu/dk1-battery-trade/src/branch/main/solar/RULES.md">solar/RULES.md</a>. Left out: cloud
-swings inside the hour, a single park's own weather, intraday trading, activation energy, imbalance fees.</p>"""
-
-
-if Path("solar/results/summary.csv").exists():
-    backtest_tabs["Solar and battery"] = solar_tab()
-
-
 def finding():
     """one line for the bottom of the main page: what the split day earned in the backtest"""
     split, one, da = (op[c].mean() for c in ["split day", "whole day", "day-ahead only"])
