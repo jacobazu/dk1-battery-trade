@@ -12,15 +12,17 @@ Page: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
 
 ## Backtest
 
-2 Oct 2025 to 8 Dec 2026, 418 days at quarter-hours, after fees and wear
-([results/backtest_summary.csv](results/backtest_summary.csv)):
+3 Oct 2025 to 9 Dec 2026, 421 days at quarter-hours, after fees and wear
+([results/backtest_summary.csv](results/backtest_summary.csv)). Each against its own perfect foresight: the same
+strategy planned on the real prices.
 
 | | € a day | Of perfect foresight |
 |---|---|---|
-| Day-ahead only | 170 | 21% |
-| Reserves only | 521 | 65% |
-| Mix | 605 | 75% |
-| Perfect foresight | 802 | |
+| Day-ahead only | 170 | 85% |
+| Reserves only | 521 | 85% |
+| Mix | 604 | 75% |
+| Reserves only, with activations | 633 | 82% |
+| Mix, with activations | 682 | 67% |
 
 ## Live
 

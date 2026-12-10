@@ -272,8 +272,10 @@ def overview_tab(tabs):
         fig.update_xaxes(visible=False)
         fig.update_yaxes(visible=False, rangemode="tozero")
         spark = style(fig, 60, top=4, hover=False)
+        act = activations(ACT[k]).reindex(idx) if k in ACT else pd.Series(dtype=float)
+        with_act = f", {eur((v + act.fillna(0)).mean())} with activations" if act.notna().any() else ""
         rows += (f"<a class='row' href='#tab-t{list(tabs).index(tab)}'><div><b style='color:{COL[k]}'>{NAME[k]}</b>"
-                 f"<p>{line}</p></div><div class='n'><b>{eur(v.mean())}</b><span>a day</span></div>"
+                 f"<p>{line}</p></div><div class='n'><b>{eur(v.mean())}</b><span>a day{with_act}</span></div>"
                  f"<div class='n'><b>{pct(share)}</b><span>of perfect foresight</span></div>"
                  f"<div class='spark'>{spark}</div></a>")
     return f"""<div class='intro'>
@@ -410,8 +412,9 @@ def reserves_tab():
         s_lv = stats(lv.set_index("date")["paid"]) if len(lv) else None
         parts.append(f"""<div class='kpis'>
 {kpi(f"Live since {lv['date'].min():%d %b}" if len(lv) else "Live", eur(s_lv['total']) if s_lv else "–",
-     f"{eur(s_lv['a day'])} a day, {s_lv['days']} days" if s_lv else f"first live day {ch['date'].max() + DAY:%d %b}", COL["energinet only"])}
+     f"{eur(s_lv['a day'])} a day, {s_lv['days']} day{'' if s_lv['days'] == 1 else 's'}" if s_lv else f"first live day {ch['date'].max() + DAY:%d %b}", COL["energinet only"])}
 {kpi("Made afterwards", eur(bf['paid'].mean()) if len(bf) else "–", f"a day, {len(bf)} days", GREY)}
+{act_kpi("reserves only", sc.set_index("date")["paid"])}
 </div>""")
         held = {}
         for r in ch.itertuples():
@@ -530,6 +533,7 @@ def mix_tab():
 {kpi(f"Since {ho_live['date'].min():%d %b}", eur(s_ho['total']), f"{eur(s_ho['a day'])} a day, {s_ho['days']} days", COL["hands-off"])}
 {kpi("Day-ahead only, same days", eur(ho_live['day-ahead only'].mean()), "a day", COL["day-ahead only"])}
 {kpi("Deepest drawdown", eur(s_ho['drawdown']), f"{pct(s_ho['profit days'])} of days with a profit", GREY)}
+{act_kpi("mix", allh.set_index("date")["split day"])}
 </div>""")
         parts.append(card("Track record, added up after fees and wear", style(fig, 340)))
         parts.append(card("Live and made afterwards", stats_table(rows, share=False)))
@@ -553,6 +557,16 @@ def activations(strategy):
 ACT = {"energinet only": "reserves only", "hands-off": "mix"}
 
 
+def act_kpi(strategy, paid):
+    """€ a day with the energy from activations added, over the days both have"""
+    a = activations(strategy)
+    both = paid.index.intersection(a.index)
+    if not len(both):
+        return ""
+    return kpi("With activations", eur((paid[both] + a[both]).mean()),
+               f"a day, {eur(a[both].mean())} of it from activations ({len(both)} days, see P&L)", GREY)
+
+
 def live_series():
     """the three strategies' daily p&l over the same days from 13 oct, and each one's perfect foresight"""
     sc = read_pair("reserves_only", "live_scored")
@@ -565,7 +579,8 @@ def live_series():
     pf = pd.DataFrame(index=idx)
     if Path("results/perfect_live.csv").exists():
         pf = pd.read_csv("results/perfect_live.csv", parse_dates=["date"]).set_index("date").reindex(idx)
-    pf = pf.rename(columns={"reserves only": "energinet only", "mix": "hands-off"})
+    pf = pf.rename(columns={"reserves only": "energinet only", "mix": "hands-off",
+                            "reserves only, with activations": "energinet only+act", "mix, with activations": "hands-off+act"})
     return series, idx, pf
 
 
@@ -592,13 +607,16 @@ def pnl_tab():
         with_act = v + act.fillna(0) if act.notna().any() else None
         if with_act is not None:
             fig.add_trace(go.Scatter(x=[idx[0] - DAY] + list(idx), y=[0] + list(with_act.fillna(0).cumsum()), mode="lines",
-                                     name="With activations (perfect foresight leaves them out)",
-                                     line=dict(color=COL[k], width=1.5, dash="dash"),
+                                     name="With activations", line=dict(color=COL[k], width=1.5, dash="dash"),
                                      hovertemplate="with activations %{y:,.0f} €<extra></extra>"))
         fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
         fig.update_xaxes(tickformat="%d %b")
+        best_act = pf[k + "+act"] if k + "+act" in pf else pd.Series(np.nan, index=idx)
+        ba = with_act.notna() & best_act.notna() if with_act is not None else None
+        share_act = with_act[ba].sum() / best_act[ba].sum() if ba is not None and ba.any() else np.nan
         act_kpi = (kpi("With activations", eur(with_act.mean()),
-                       f"a day, {eur(act.mean()):s} of it from activations, worst {eur(act.min())}", GREY)
+                       f"a day, {eur(act.mean())} of it from activations, worst {eur(act.min())}; "
+                       f"{pct(share_act)} of perfect foresight with activations", GREY)
                    if with_act is not None else "")
         bars = go.Figure(go.Bar(x=idx, y=v, marker_color=np.where(v.fillna(0) < 0, RED, COL[k]), width=0.7 * 864e5,
                                 hovertemplate="%{x|%a %d %b}: %{y:,.0f} €<extra></extra>"))
@@ -625,7 +643,8 @@ def pnl_tab():
 {NOTE.format(" After fees and wear. Every strategy on the same days; days made afterwards use only what was known "
              "each morning and are kept in their own files. Perfect foresight: the same strategy planned on the real "
              "prices of the day. With activations: the energy Energinet called from the capacity held, the battery's "
-             "share pro rata, paid the activation price and bought back at the day-ahead price with the loss and wear.")}"""
+             "share pro rata, paid the activation price and bought back at the day-ahead price with the loss and wear; "
+             "perfect foresight's activations are counted the same way on the capacity it held.")}"""
 
 
 # ---------------------------------------------------------------- tab 3: backtest
@@ -648,6 +667,14 @@ def backtest_tab():
            ).max(axis=1),
            "hands-off": v["perfect foresight"]}
     own = {k: x.reindex(common) for k, x in own.items()}
+    # with activations (pro rata to energinet's activated volumes), each against its own perfect foresight with them
+    wa = {"energinet only": sel("energinet, yesterday's best", "pro rata", "free").set_index("date")["total"],
+          "hands-off": sel("hands-off", "pro rata", "1").set_index("date")["total"]}
+    wa = {k: x.reindex(common) for k, x in wa.items()}
+    own_wa = {"energinet only": sel("energinet FCR", "pro rata", "free").set_index("date")["total"].to_frame("FCR").join(
+                  [sel(f"energinet {k}", "pro rata", "free").set_index("date")["total"].rename(k) for k in ["aFRR up", "mFRR up"]]
+              ).max(axis=1).reindex(common),
+              "hands-off": sel("perfect foresight", "pro rata", "1").set_index("date")["total"].reindex(common)}
 
     fig = go.Figure()
     for k in ["perfect foresight", "hands-off", "energinet only", "day-ahead only"]:
@@ -655,6 +682,9 @@ def backtest_tab():
                                  line=dict(color=COL[k], width=1.5 if k == "perfect foresight" else 2.5,
                                            dash="dot" if k == "perfect foresight" else "solid"),
                                  hovertemplate="%{y:,.0f} €"))
+    for k in ["hands-off", "energinet only"]:
+        fig.add_trace(go.Scatter(x=common, y=wa[k].fillna(0).cumsum(), mode="lines", name=f"{NAME[k]}, with activations",
+                                 line=dict(color=COL[k], width=1.5, dash="dash"), hovertemplate="%{y:,.0f} €"))
     fig.update_yaxes(ticksuffix=" €", tickformat=",.0f")
     cum_chart = style(fig, 380)
 
@@ -685,15 +715,17 @@ def backtest_tab():
     cost_chart = style(fig, 300)
 
     rows = [(NAME[k], COL[k], st[k], st[k]["total"] / own[k].sum()) for k in ["day-ahead only", "energinet only", "hands-off"]]
+    rows += [(f"{NAME[k]}, with activations", COL[k], stats(wa[k]), wa[k].sum() / own_wa[k].sum()) for k in ["energinet only", "hands-off"]]
     return f"""
 <div class='kpis'>
 {kpi("Day-ahead only", eur(st['day-ahead only']['a day']), f"a day, {st['day-ahead only']['total'] / own['day-ahead only'].sum():.0%} of its perfect foresight", COL["day-ahead only"])}
-{kpi("Reserves only", eur(st['energinet only']['a day']), f"a day, {st['energinet only']['total'] / own['energinet only'].sum():.0%} of its perfect foresight", COL["energinet only"])}
-{kpi("Mix", eur(st['hands-off']['a day']), f"a day, {st['hands-off']['total'] / pf:.0%} of its perfect foresight", COL["hands-off"])}
+{kpi("Reserves only", eur(st['energinet only']['a day']), f"a day, {st['energinet only']['total'] / own['energinet only'].sum():.0%} of its perfect foresight; {eur(wa['energinet only'].mean())} with activations", COL["energinet only"])}
+{kpi("Mix", eur(st['hands-off']['a day']), f"a day, {st['hands-off']['total'] / pf:.0%} of its perfect foresight; {eur(wa['hands-off'].mean())} with activations", COL["hands-off"])}
 </div>
 {card(f"Added up, {common.min():%d %b %Y} to {common.max():%d %b %Y}", cum_chart)}
 {card("Each strategy", stats_table(rows) + "<p class='note'>Of perfect foresight: against the same strategy "
-      "planned on the real prices of the day. The dotted line is the mix's.</p>")}
+      "planned on the real prices of the day, with activations against its perfect foresight with them. The dotted "
+      "line is the mix's perfect foresight; dashed: with activations.</p>")}
 {card("€ a day, by month", month_chart)}
 {card(f"Holding 1 MW of aFRR up for an hour: what it costs and what it pays, {span}", cost_chart)}
 <p class='note'>Day-ahead only: buys and sells on the price forecast. Reserves only: each day the reserve that paid most
@@ -791,7 +823,7 @@ def render(tabs):
   .picker button.active {{ color: {INK}; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }}
   .intro p {{ font-size: 17px; color: {INK}; max-width: 70ch; margin: 4px 0 28px; }}
   .rows {{ border-top: 1px solid {LINE}; margin: 0 0 20px; }}
-  .row {{ display: grid; grid-template-columns: minmax(0, 3fr) 120px 150px minmax(0, 2fr); gap: 0 28px; align-items: center;
+  .row {{ display: grid; grid-template-columns: minmax(0, 3fr) 190px 150px minmax(0, 2fr); gap: 0 28px; align-items: center;
          padding: 14px 0; border-bottom: 1px solid {LINE}; color: {INK}; text-decoration: none; }}
   .row:hover {{ background: #fafaf9; }}
   .row b {{ font-size: 17px; font-weight: 600; }}
