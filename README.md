@@ -30,8 +30,10 @@ Days made afterwards are kept in their own files.
 ## Assumptions
 
 - The battery takes the market price and doesn't move it.
-- Reserves pay the clearing price for capacity. Energy from activations isn't counted; the backtest has it as a range
-  ([backtest.py](backtest.py)).
+- Reserves pay the clearing price for capacity. Energy from activations is counted apart, as "with activations"
+  ([activation.py](activation.py)): the battery's share of each call pro rata to Energinet's activated volumes, paid
+  the activation price, bought back at the same quarter-hour's day-ahead price with the loss and wear. FCR is taken as
+  energy-neutral.
 - Back at the charge it started with by midnight, at most one full cycle a day.
 - Left out: an aggregator's fee, Energinet's prequalification and the grid company's approval it waits on, bids that
   don't clear.

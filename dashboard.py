@@ -421,7 +421,7 @@ def reserves_tab():
         parts.append(card("Track record, added up", style(fig, 340)))
         parts.append(card("Each day, by the reserve held", style(bars, 260)))
         parts.append(card("Live and made afterwards", stats_table(rows, share=False)))
-    parts.append(NOTE.format(" Paid the capacity price only; energy from activations isn't counted. Days made "
+    parts.append(NOTE.format(" Paid the capacity price; energy from activations is on the P&L tab, apart. Days made "
                              "afterwards use only what was known each morning and are kept in their own file."))
     return "".join(parts)
 
@@ -502,7 +502,7 @@ def mix_tab():
             parts.append(card(f"Risk, {rd:%A %d %b}", big + style(fig, 440, top=30) + kept
                               + "<p class='note'>The trades are run through past forecast errors, as on the Day-ahead tab. "
                                 "The reserve income is known once Energinet's auction is done, so it moves the profit up "
-                                "without adding risk. Energy from activations isn't counted.</p>"))
+                                "without adding risk. Energy from activations is on the P&L tab, apart.</p>"))
         paid = dict(zip(scored["date"], scored["split day"])) if scored is not None else {}
         parts.append(card("What the battery did, every day", days_strip(days, paid)))
 
@@ -541,6 +541,18 @@ def mix_tab():
 
 # ---------------------------------------------------------------- tab 4: p&l
 
+def activations(strategy):
+    """daily € from activations for a strategy (activation.py), empty if not made yet"""
+    f = Path("results/activations_live.csv")
+    if not f.exists():
+        return pd.Series(dtype=float)
+    a = pd.read_csv(f, parse_dates=["date"])
+    return a[a["strategy"] == strategy].set_index("date")["activations"]
+
+
+ACT = {"energinet only": "reserves only", "hands-off": "mix"}
+
+
 def live_series():
     """the three strategies' daily p&l over the same days from 13 oct, and each one's perfect foresight"""
     sc = read_pair("reserves_only", "live_scored")
@@ -576,8 +588,18 @@ def pnl_tab():
         fig.add_trace(go.Scatter(x=[idx[0] - DAY] + list(idx), y=[0] + list(v.fillna(0).cumsum()), mode="lines+markers",
                                  name=NAME[k], line=dict(color=COL[k], width=2.5), marker=dict(size=5),
                                  hovertemplate="%{y:,.0f} €<extra></extra>"))
+        act = activations(ACT[k]).reindex(idx) if k in ACT else pd.Series(dtype=float)
+        with_act = v + act.fillna(0) if act.notna().any() else None
+        if with_act is not None:
+            fig.add_trace(go.Scatter(x=[idx[0] - DAY] + list(idx), y=[0] + list(with_act.fillna(0).cumsum()), mode="lines",
+                                     name="With activations (perfect foresight leaves them out)",
+                                     line=dict(color=COL[k], width=1.5, dash="dash"),
+                                     hovertemplate="with activations %{y:,.0f} €<extra></extra>"))
         fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
         fig.update_xaxes(tickformat="%d %b")
+        act_kpi = (kpi("With activations", eur(with_act.mean()),
+                       f"a day, {eur(act.mean()):s} of it from activations, worst {eur(act.min())}", GREY)
+                   if with_act is not None else "")
         bars = go.Figure(go.Bar(x=idx, y=v, marker_color=np.where(v.fillna(0) < 0, RED, COL[k]), width=0.7 * 864e5,
                                 hovertemplate="%{x|%a %d %b}: %{y:,.0f} €<extra></extra>"))
         bars.update_yaxes(ticksuffix=" €")
@@ -592,6 +614,7 @@ def pnl_tab():
 {kpi("A day", eur(st['a day']), f"best {eur(v.max())}, worst {eur(v.min())}", GREY)}
 {kpi("Of perfect foresight", pct(share), f"{eur(best[both].mean())} a day knowing the prices", GREY)}
 {kpi("Days with a profit", pct(st['profit days']), f"deepest drawdown {eur(st['drawdown'])}", GREY)}
+{act_kpi}
 </div>
 {card("Added up", style(fig, 320))}
 {card("Each day", style(bars, 240))}
@@ -601,7 +624,8 @@ def pnl_tab():
     return f"""<div class='picker'>{picker}</div>{views}
 {NOTE.format(" After fees and wear. Every strategy on the same days; days made afterwards use only what was known "
              "each morning and are kept in their own files. Perfect foresight: the same strategy planned on the real "
-             "prices of the day.")}"""
+             "prices of the day. With activations: the energy Energinet called from the capacity held, the battery's "
+             "share pro rata, paid the activation price and bought back at the day-ahead price with the loss and wear.")}"""
 
 
 # ---------------------------------------------------------------- tab 3: backtest
@@ -704,7 +728,8 @@ through the plan. The bad day is the worst 1 in 20 of those.</p>
 <p>Costs: Nord Pool's fee, {FEE} €/MWh bought or sold, and wear, {WEAR:.0f} €/MWh sold (an assumption). No grid
 tariffs or taxes.</p>
 <p>Assumptions: the battery takes the market price and doesn't move it. Reserves pay the clearing price for capacity;
-energy from activations isn't counted. Left out: an aggregator's fee, Energinet's prequalification and the grid
+energy from activations is counted apart, as "with activations": the battery's share of each call pro rata,
+paid the activation price, bought back at the same quarter-hour's day-ahead price with the loss and wear. Left out: an aggregator's fee, Energinet's prequalification and the grid
 company's approval it waits on, bids that don't clear.</p>
 <p>Data: <a href="https://www.energidataservice.dk">Energi Data Service</a> (Energinet).
 Code: <a href="{REPO}">Codeberg</a>.</p>""")

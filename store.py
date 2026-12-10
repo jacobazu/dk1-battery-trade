@@ -19,7 +19,8 @@ DATASETS = {"DayAheadPrices": ("TimeUTC", True),
             "ImbalancePrice": ("TimeUTC", True),
             "AfrrReservesNordic": ("TimeUTC", True),
             "mFRRCapacityMarket": ("TimeUTC", True),
-            "FcrDK1": ("HourUTC", False)}
+            "FcrDK1": ("HourUTC", False),
+            "MfrrEnergyActivationMarket": ("TimeUTC", True)}
 # reserve market: dataset, price column
 RESERVES = {"FCR": ("FcrDK1", "FCRdk_EUR"),
             "aFRR up": ("AfrrReservesNordic", "UpPriceEUR"),
