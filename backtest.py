@@ -10,7 +10,8 @@ hands-off         capacity at 07:30 the day before on that day's prices, then da
 trader, hindsight day-ahead only on the real prices
 
 Each with three end-of-day ways and one cycle or free cycles, and the reserve ones with no, pro rata or full
-activations. Writes results/backtest_daily.csv and results/backtest_summary.csv
+activations (pro rata to Energinet's activated volumes,
+as activation.py). Writes results/backtest_daily.csv and results/backtest_summary.csv
     python store.py && python backtest.py [cores]
     python backtest.py --summary      only the summary again, from the saved days
 """
@@ -22,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 import store
+from activation import inputs as activation_inputs
 from battery import SETUP
 from data import load_all
 from plan import C, PRODUCTS, plan
@@ -71,22 +73,22 @@ def inputs():
     v1["TimeUTC"] = pd.to_datetime(v1["time"], utc=True)
     gap = by_quarter(v1, "expected")
 
+    shares = activation_inputs()   # the battery's pro rata share of each call, from Energinet's activated volumes
     days = {}
     for d in sorted(da):
         prev = d - pd.Timedelta(days=1)
         need = [da, imb, spot, a_mw, a_pr, m_pr, R, F]
         if d < FIRST or any(d not in x for x in need) or prev not in da or prev not in R or prev not in a_mw \
-                or d not in bought or np.isnan(R[d]).any() or np.isnan(R[prev]).any() or np.isnan(F[d]).any():
+                or d not in bought or d not in shares or prev not in shares \
+                or np.isnan(R[d]).any() or np.isnan(R[prev]).any() or np.isnan(F[d]).any():
             continue
         acts = {}
         for day in (d, prev):
-            hb = np.repeat(bought[day], 4)
-            pr = np.clip(np.nan_to_num(a_mw[day]) / np.where(hb > 0, hb, np.nan), 0, 1)
             full_a = (np.nan_to_num(a_mw[day]) > 0).astype(float)
             full_m = (np.nan_to_num(m_pr[day]) > np.nan_to_num(spot[day]) + 0.01).astype(float)
             z = np.zeros(96)
             acts[day] = {"none": np.zeros((96, 3)),
-                         "pro rata": np.c_[z, np.nan_to_num(pr), z],      # mfrr activated MW isn't public
+                         "pro rata": np.c_[z, shares[day]["a"], shares[day]["m"]],
                          "full": np.c_[z, full_a, full_m]}
         price = lambda day: np.c_[np.zeros(96), np.nan_to_num(a_pr[day]), np.nan_to_num(m_pr[day])]
         days[d] = {"da": da[d], "da_prev": da[prev], "fc": np.repeat(F[d], 4), "R": R[d], "R_prev": R[prev],
@@ -103,7 +105,7 @@ def end_value(p):
 
 def settle(x, x_act_plan, day, act):
     """what a plan earned at the real prices. activation energy different from the plan is bought back (or sold)
-    at the imbalance price, with the round-trip loss"""
+    at the same quarter-hour's day-ahead price, with the round-trip loss (as activation.py)"""
     p, imb = day["da"], day["imb"]
     out = np.clip(x["da"] + x["imb"], 0, None)                    # MWh out of the battery for trades
     real = 0.25 * (day["act"][act] * x["cap"].repeat(4, axis=0)).sum(axis=1)   # MWh activated, per quarter
@@ -112,7 +114,7 @@ def settle(x, x_act_plan, day, act):
     parts = {"day-ahead": p @ x["da"] - C["buy"] * np.abs(x["da"]).sum(),
              "imbalance": imb @ x["imb"],
              "capacity": float(np.nansum(x["cap"] * day["R"])),
-             "activation pay": pay.sum() - np.sum(gap * imb) / SETUP["eff_rt"],
+             "activation pay": pay.sum() - np.sum(gap * p) / SETUP["eff_rt"],
              "wear": -WEAR * (out.sum() + real.sum())}
     return parts
 
