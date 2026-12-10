@@ -4,6 +4,8 @@ of the day. A yardstick for the live P&L, never a strategy.
 day-ahead only   the best day-ahead trade on the real prices
 reserves only    the one reserve that paid most that day, 1 MW all day
 mix              reserves and day-ahead planned together on the real prices
+Each also with the energy from activations, counted on the capacity it held the same way as the live days
+(activation.py).
 Writes results/perfect_live.csv (made again each run from the saved prices)
     python store.py && python perfect.py
 """
@@ -13,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 import store
+from activation import inputs as activation_inputs, settle
 from battery import battery_schedule
 from costs import cost_of, costs
 from data import live_prices
@@ -26,6 +29,7 @@ C = costs()
 def main():
     px = live_prices()
     res = store.reserve_prices(FIRST.strftime("%Y-%m-%d"))
+    acts = activation_inputs()
     rows = []
     for d, g in px[px["date"] >= FIRST].groupby("date"):
         p = g.set_index("hour")["price"].reindex(range(24)).to_numpy(float)
@@ -36,10 +40,15 @@ def main():
         day = np.nansum(r, axis=0)
         day[np.isnan(r).all(axis=0)] = np.nan          # a reserve with no prices that day can't be chosen
         q_mix, cap = plan(p, np.nan_to_num(r, nan=-1e3))
+        best = int(np.nanargmax(day))
+        one = np.zeros((24, 3)); one[:, best] = 1
+        act = (lambda c: settle(c, acts[d])["activations"]) if d in acts else (lambda c: np.nan)
         rows.append({"date": d, "day-ahead only": p @ q - cost_of(q, C), "reserves only": np.nanmax(day),
-                     "mix": da_value(q_mix, p) + float(np.nansum(cap * r))})
+                     "mix": da_value(q_mix, p) + float(np.nansum(cap * r)),
+                     "reserves only, with activations": np.nanmax(day) + act(one),
+                     "mix, with activations": da_value(q_mix, p) + float(np.nansum(cap * r)) + act(cap)})
     out = pd.DataFrame(rows)
-    cols = ["day-ahead only", "reserves only", "mix"]
+    cols = ["day-ahead only", "reserves only", "mix", "reserves only, with activations", "mix, with activations"]
     out[cols] = out[cols].round(2)
     OUT.parent.mkdir(exist_ok=True)
     out.to_csv(OUT, index=False, date_format="%Y-%m-%d")
