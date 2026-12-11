@@ -229,6 +229,17 @@ def real_prices():
     return _REAL
 
 
+def hour_parts(d, x):
+    """per hour: reserve income and the day-ahead trade (MWh, price, € after fee and wear); None without real prices"""
+    rp = real_prices().get(d)
+    if rp is None:
+        return None
+    r, p = rp
+    q = x["q"] if x.get("q") is not None else np.zeros(24)
+    trade = q * p - COSTS["buy"] * np.abs(q) - (COSTS["sell"] - COSTS["buy"]) * np.clip(q, 0, None)
+    return np.nansum(np.clip(x["cap"], 0, None) * r, axis=1), q, p, trade
+
+
 def hour_earned(d, x):
     """€ each hour earned: capacity held times the real reserve price, plus the day-ahead trade after fee and wear"""
     rp = real_prices().get(d)
@@ -257,11 +268,21 @@ def days_strip(days, paid):
         name = f"{d:%a %d %b}   " + (eur(s) if s is not None else "not paid yet")
         names.append(name)
         z.append(top.tolist())
-        he = hour_earned(d, x)
+        hp = hour_parts(d, x)
+
+        def money(h):
+            if hp is None:
+                return ""
+            res, qq, pp, tr = hp
+            out = f"<br>earned {eur(res[h] + np.nan_to_num(tr[h]))} this hour"
+            if abs(qq[h]) >= 0.01 and not np.isnan(pp[h]):
+                word = "sold" if qq[h] > 0 else "bought"
+                out += (f"<br>reserves {eur(res[h])}, {word} {abs(qq[h]):.2f} MWh at {pp[h]:,.0f} €/MWh: "
+                        f"{'+' if tr[h] >= 0 else ''}{eur(tr[h])}")
+            return out
         txt.append([f"{d:%a %d %b} {h:02d}:00<br>"
                     + (", ".join(f"{k} {v:.2f} MW" for k, v in zip(keys[:5], parts[h]) if v >= 0.01) or "idle")
-                    + (f"<br>earned {eur(he[h])} this hour" if he is not None and not np.isnan(he[h]) else "")
-                    for h in range(24)])
+                    + money(h) for h in range(24)])
         for h in range(24):
             if top[h] in (3, 4):   # the trade already has the hour's colour
                 continue
@@ -345,8 +366,20 @@ def dayahead_tab():
     fig.update_layout(legend=dict(y=-0.08))
     risk_chart = style(fig, 440, top=30)
     fill = go.Figure()
+    real = nxt["actual"] is not None
+    px = nxt["actual"] if real else f
+    tips = []
+    for h in range(24):
+        if abs(q[h]) < 1e-6:
+            tips.append("no trade")
+            continue
+        money = q[h] * px[h] - COSTS["buy"] * abs(q[h]) - (COSTS["sell"] - COSTS["buy"]) * max(q[h], 0)
+        word = "sold" if q[h] > 0 else "bought"
+        tips.append(f"{h:02d}:00 {word} {abs(q[h]):.2f} MWh at {px[h]:,.0f} €/MWh<br>"
+                    f"{'+' if money >= 0 else ''}{eur(money)} after fee and wear"
+                    + ("" if real else " (forecast price)"))
     fill.add_trace(go.Bar(x=np.arange(24) + 0.5, y=q, marker=dict(color=np.where(q < 0, TEAL, ACCENT)), width=0.6,
-                          showlegend=False, hovertemplate="%{y:.2f} MWh<extra></extra>"))
+                          showlegend=False, text=tips, textposition="none", hovertemplate="%{text}<extra></extra>"))
     fill.add_trace(go.Scatter(x=np.arange(25), y=battery_fill(q), mode="lines", line=dict(color=GREY, width=2),
                               name="Stored", hovertemplate="Stored %{y:.2f} MWh<extra></extra>"))
     fill.update_xaxes(range=[0, 24], **TICKS)
