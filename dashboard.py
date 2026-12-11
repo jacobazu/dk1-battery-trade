@@ -410,7 +410,7 @@ def dayahead_tab():
     share = tr_live["earned"].sum() / tr_live["perfect"].sum()
     below = int((tr_live["earned"] < tr_live["floor"]).sum())
     return f"""{no_forecast()}
-{card(f"Plan for {nxt['date']:%A %d %b}", big + risk_chart + style(fill, 200))}
+{card(f"Plan for {nxt['date']:%A %d %b}", big + risk_chart + style(fill, 200, hover="closest"))}
 <div class='kpis'>
 {kpi("Since 13 Oct", eur(s_tr['total']), f"{eur(s_tr['a day'])} a day, {s_tr['days']} days", COL["day-ahead only"])}
 {kpi("Of perfect foresight", pct(share), f"backtest {pct(tr_bt['earned'].sum() / tr_bt['perfect'].sum())}", GREY)}
