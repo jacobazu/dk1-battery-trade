@@ -209,6 +209,37 @@ def day_chart(x):
     return style(fig, 420)
 
 
+_REAL = {}
+
+
+def real_prices():
+    """real hourly reserve prices (store.py) and day-ahead prices, by date: {date: (24 x 3, 24)}; empty if not there"""
+    if not _REAL:
+        try:
+            import store
+            from data import live_prices
+            r = store.reserve_prices(LAUNCH.strftime("%Y-%m-%d"))
+            p = live_prices()
+            pr = {d: g.set_index("hour")["price"].reindex(range(24)).to_numpy(float) for d, g in p.groupby("date")}
+            for d, g in r.groupby("date"):
+                if d in pr:
+                    _REAL[d] = (g.set_index("hour").reindex(range(24))[PRODUCTS].to_numpy(float), pr[d])
+        except Exception as e:
+            print("hourly earnings skipped:", e)
+    return _REAL
+
+
+def hour_earned(d, x):
+    """€ each hour earned: capacity held times the real reserve price, plus the day-ahead trade after fee and wear"""
+    rp = real_prices().get(d)
+    if rp is None:
+        return None
+    r, p = rp
+    q = x["q"] if x.get("q") is not None else np.zeros(24)
+    trade = q * p - COSTS["buy"] * np.abs(q) - (COSTS["sell"] - COSTS["buy"]) * np.clip(q, 0, None)
+    return np.nansum(np.clip(x["cap"], 0, None) * r, axis=1) + np.nan_to_num(trade)
+
+
 def days_strip(days, paid):
     """every day as a row of 24 hours, coloured by what most of the 1 MW did. a smaller day-ahead trade in an hour
     that went to a reserve gets a triangle, up for a sale, down for a buy"""
@@ -216,7 +247,7 @@ def days_strip(days, paid):
     names, z, txt, sells, buys = [], [], [], ([], []), ([], [])
     for d in pd.date_range(min(days), max(days))[::-1]:
         if d not in days:   # nothing saved that morning
-            names.append(f"{d:%a %d %b}   not saved"); z.append([None] * 24); txt.append(["nothing saved"] * 24)
+            names.append(f"{d:%a %d %b}   not saved"); z.append([None] * 24); txt.append([f"{d:%a %d %b}: nothing saved"] * 24)
             continue
         x = days[d]
         q = x["q"] if x["q"] is not None else np.zeros(24)
@@ -226,7 +257,11 @@ def days_strip(days, paid):
         name = f"{d:%a %d %b}   " + (eur(s) if s is not None else "not paid yet")
         names.append(name)
         z.append(top.tolist())
-        txt.append([", ".join(f"{k} {v:.2f}" for k, v in zip(keys[:5], parts[h]) if v >= 0.01) or "idle" for h in range(24)])
+        he = hour_earned(d, x)
+        txt.append([f"{d:%a %d %b} {h:02d}:00<br>"
+                    + (", ".join(f"{k} {v:.2f} MW" for k, v in zip(keys[:5], parts[h]) if v >= 0.01) or "idle")
+                    + (f"<br>earned {eur(he[h])} this hour" if he is not None and not np.isnan(he[h]) else "")
+                    for h in range(24)])
         for h in range(24):
             if top[h] in (3, 4):   # the trade already has the hour's colour
                 continue
@@ -237,7 +272,7 @@ def days_strip(days, paid):
     n = len(keys)
     scale = [[s, SPLIT[keys[i]]] for i in range(n) for s in (i / n, (i + 1) / n)]
     fig = go.Figure(go.Heatmap(z=z, y=names, x=list(range(24)), text=txt, zmin=-0.5, zmax=n - 0.5, colorscale=scale,
-                               showscale=False, xgap=2, ygap=4, hovertemplate="%{x}:00, %{text} MW<extra>%{y}</extra>"))
+                               showscale=False, xgap=2, ygap=4, hovertemplate="%{text}<extra></extra>"))
     for k in keys:   # legend
         fig.add_trace(go.Bar(x=[None], y=[None], name=k, marker_color=SPLIT[k], showlegend=True))
     for (hx, hy), sym, k, label in [(sells, "triangle-up", "sell", "smaller sale"),
