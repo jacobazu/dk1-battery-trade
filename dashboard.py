@@ -315,6 +315,19 @@ ABOUT = {"day-ahead only": ("Day-ahead", "Trades the day-ahead market on my pric
          "hands-off": ("Mix", "Reserves where they pay, day-ahead in the rest.")}
 
 
+def changes(n=3):
+    """latest lines of CHANGELOG.md as (date, text)"""
+    f = Path("CHANGELOG.md")
+    if not f.exists():
+        return []
+    out = []
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if line.startswith("- ") and ": " in line:
+            d, t = line[2:].split(": ", 1)
+            out.append((d, t))
+    return out[:n]
+
+
 def overview_tab(tabs):
     series, idx, pf = live_series()
     rows = ""
@@ -337,7 +350,10 @@ def overview_tab(tabs):
     return f"""<div class='intro'>
 <p>A simulated 1 MW / 2 MWh battery in western Denmark, run three ways on the same days since {LAUNCH:%d %b %Y}.</p>
 </div>
-<div class='rows'>{rows}</div>"""
+<div class='rows'>{rows}</div>
+<div class='log'><h3>Changes</h3>
+{"".join(f"<div><span>{d}</span>{t}</div>" for d, t in changes())}
+<a href='{REPO}/src/branch/main/CHANGELOG.md'>all changes</a></div>"""
 
 
 # ---------------------------------------------------------------- tab 1: day-ahead
@@ -890,6 +906,10 @@ def render(tabs):
   .picker button:hover {{ color: {INK}; }}
   .picker button.active {{ color: {INK}; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }}
   .intro p {{ font-size: 17px; color: {INK}; max-width: 70ch; margin: 4px 0 28px; }}
+  .log {{ max-width: 70ch; margin: 28px 0 10px; font-size: 12px; color: {GREY}; }}
+  .log h3 {{ font-size: 12px; font-weight: 600; margin: 0 0 4px; }}
+  .log div {{ display: grid; grid-template-columns: 80px 1fr; padding: 1px 0; }}
+  .log a {{ display: inline-block; margin-top: 4px; color: {GREY}; }}
   .rows {{ border-top: 1px solid {LINE}; margin: 0 0 20px; }}
   .row {{ display: grid; grid-template-columns: minmax(0, 3fr) 190px 150px minmax(0, 2fr); gap: 0 28px; align-items: center;
          padding: 14px 0; border-bottom: 1px solid {LINE}; color: {INK}; text-decoration: none; }}
