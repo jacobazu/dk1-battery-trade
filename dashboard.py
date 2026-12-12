@@ -557,7 +557,12 @@ def mix_tab():
         # the newest day with its trades planned (before 10:30 tomorrow's aren't)
         rd = max([k for k in days if days[k]["q"] is not None], default=None)
         rk = mix_risk(rd, days[rd]) if rd is not None else None
-        if rk is not None:
+        if rk is not None and not np.any(np.abs(rk["q"]) > 1e-6):
+            # nothing traded: no spread to draw
+            parts.append(card(f"Risk, {rd:%A %d %b}", "<p class='note'>No day-ahead trades, so no price risk. "
+                              + (f"The reserves pay {eur(rk['cap'])}." if rk["known"] else "The reserve prices aren't out yet.")
+                              + "</p>"))
+        elif rk is not None:
             # the reserve income shifts the profit up; the spread comes from the trades only
             fig, L = trade_chart(rk["f"], rk["q"], rk["S"], rk["cost"] - rk["cap"], "ensemble", windows)
             if rk["actual"] is not None:
