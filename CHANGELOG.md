@@ -1,5 +1,6 @@
 # Changes
 
+- 13 Dec 2026: FCR and aFRR up in colours that red-weak readers can tell from sell
 - 13 Dec 2026: the last hour of the newest day is no longer counted twice in the scores
 - 13 Dec 2026: the hours of 16 Oct and 8 Dec add up to the day again
 - 11 Dec 2026: each hour and each trade shows what it earned

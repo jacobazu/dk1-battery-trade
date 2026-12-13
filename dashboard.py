@@ -38,7 +38,7 @@ COSTS = costs()
 COL = {"day-ahead only": ACCENT, "energinet only": TEAL, "hands-off": GREEN, "perfect foresight": BEIGE}
 NAME = {"day-ahead only": "Day-ahead only", "energinet only": "Reserves only", "hands-off": "Mix",
         "perfect foresight": "Perfect foresight"}
-SPLIT = {"FCR": "#5b8a1a", "aFRR up": "#b32640", "mFRR up": INK, "sell": ACCENT, "buy": TEAL, "idle": LINE}
+SPLIT = {"FCR": "#42a574", "aFRR up": "#99321e", "mFRR up": INK, "sell": ACCENT, "buy": TEAL, "idle": LINE}
 TICKS = dict(tickvals=list(range(0, 25, 3)), ticktext=[f"{h:02d}:00" for h in range(0, 25, 3)])
 
 
