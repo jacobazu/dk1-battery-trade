@@ -544,35 +544,97 @@ def mix_risk(d, x):
 
 
 def mix_tab():
-    """the day on top, every day as a row; page in mix.html"""
-    if not days:
-        return no_forecast()
-    sc = scored.set_index("date") if scored is not None else pd.DataFrame(columns=["split day"])
-    tri = tr.set_index("date")
-    num = lambda a, n=2: [None if v is None or np.isnan(v) else round(float(v), n) for v in a]
-    rows = []
-    for d in sorted(days, reverse=True):
-        x = days[d]
-        q = x["q"] if x["q"] is not None else np.zeros(24)
-        r = {"d": f"{d:%Y-%m-%d}", "live": not x["backfill"], "cap": [num(c) for c in x["cap"]], "q": num(q),
-             "f": num(tri.loc[d, "f"], 0) if d in tri.index and tri.loc[d, "f"] is not None else None}
-        got = d in sc.index and not pd.isna(sc.loc[d, "split day"])
-        if got:
-            r["earned"], r["da"] = float(sc.loc[d, "split day"]), float(sc.loc[d, "day-ahead only"])
-        hp = hour_parts(d, x, *((sc.loc[d, "split day"], sc.loc[d, "capacity part"]) if got else ()))
-        if hp:
-            res, _, p, trade = hp
-            r["hour"], r["p"], r["reserves"] = num(res + np.nan_to_num(trade), 1), num(p, 0), float(res.sum())
-        if np.abs(q).max() > 1e-6:
-            k = mix_risk(d, x)
-            if k and k["known"]:
-                prof = k["f"] @ k["q"] + k["S"] @ k["q"] - k["cost"] + k["cap"]
-                r["expected"], r["bad"] = float(prof.mean()), float(tail_stats(prof)["floor"])
-        rows.append(r)
-    data = {"days": rows, "products": PRODUCTS, "act": float(activations(ACT["hands-off"]).mean())}
-    page = (Path(__file__).parent / "mix.html").read_text(encoding="utf-8").replace("/*DATA*/", json.dumps(data))
-    return no_forecast() + page + NOTE.format(" Capacity is chosen before Energinet's 07:30 auctions on what is known "
-                                              "then; day-ahead is planned on the price forecast in what is left.")
+    parts = [no_forecast()]
+    if days:
+        d = max(days); x = days[d]
+        held = x["cap"].sum(axis=0)
+        q = x["q"]
+        big = (f"<div class='big'><div><span>held for Energinet</span><b>{held.sum():.0f} MW-hours</b></div>"
+               + "".join(f"<div><span>{k}</span><b>{v:.0f}</b></div>" for k, v in zip(PRODUCTS, held))
+               + (f"<div><span>buy</span><b>{hours(windows(q < 0))}</b></div>"
+                  f"<div><span>sell</span><b>{hours(windows(q > 0))}</b></div>" if q is not None else
+                  f"<div><span>day-ahead</span><b style='color:{GREY}'>after 10:30</b></div>")
+               + "</div>")
+        note = (f"<p class='note'>Energinet published no {x['missing']} prices that morning, so {x['missing']} was "
+                f"left out.</p>" if x["missing"] else "")
+        parts.append(card(f"Plan for {d:%A %d %b}", big + day_chart(x) + note))
+        # the newest day with its trades planned (before 10:30 tomorrow's aren't)
+        rd = max([k for k in days if days[k]["q"] is not None], default=None)
+        rk = mix_risk(rd, days[rd]) if rd is not None else None
+        if rk is not None and not np.any(np.abs(rk["q"]) > 1e-6):
+            # nothing traded: no spread to draw
+            parts.append(card(f"Risk, {rd:%A %d %b}", "<p class='note'>No day-ahead trades, so no price risk. "
+                              + (f"The reserves pay {eur(rk['cap'])}." if rk["known"] else "The reserve prices aren't out yet.")
+                              + "</p>"))
+        elif rk is not None:
+            # the reserve income shifts the profit up; the spread comes from the trades only
+            fig, L = trade_chart(rk["f"], rk["q"], rk["S"], rk["cost"] - rk["cap"], "ensemble", windows)
+            if rk["actual"] is not None:
+                fig.add_trace(go.Scatter(x=np.arange(24) + 0.5, y=rk["actual"], mode="markers", name="Real price",
+                                         marker=dict(size=7, color="#ffffff", line=dict(color=INK, width=1.8)),
+                                         hovertemplate="Real %{y:.0f} €/MWh<extra></extra>"), row=1, col=1)
+            fig.update_layout(legend=dict(y=-0.08))
+            ts = tail_stats(L["profit"])
+            loss = float((L["profit"] < 0).mean())
+            hist = []
+            for dd, xx in sorted(days.items()):
+                if dd >= rd or xx["backfill"]:
+                    continue
+                r = mix_risk(dd, xx)
+                got = scored.set_index("date")["split day"].get(dd) if scored is not None else None
+                if r is None or not r["known"] or got is None or pd.isna(got):
+                    continue
+                prof = r["f"] @ r["q"] + r["S"] @ r["q"] - r["cost"] + r["cap"]
+                hist.append({"date": dd, "expected": prof.mean(), "floor": tail_stats(prof)["floor"], "realized": got})
+            recent = pd.DataFrame(hist).tail(30)
+            k = int((recent["realized"] < recent["floor"]).sum()) if len(recent) else 0
+            strip = (f"<div class='strip'><span>last {len(recent)} days, {k} below the bad day</span>"
+                     f"{promise_strip(recent)}</div>" if len(recent) else "")
+            kept = "" if rk["known"] else "<p class='note'>Energinet's reserve prices for this day aren't out yet, so the profit shown is the trades only.</p>"
+            big = (f"<div class='big'><div><span>expected</span><b>{eur(ts['expected'])}</b></div>"
+                   f"<div><span>bad day (1 in 20)</span><b style='color:{RED}'>{eur(ts['floor'])}</b></div>"
+                   f"<div><span>chance of a loss</span><b>{'<1%' if loss < 0.005 else f'{loss:.0%}'}</b></div>"
+                   f"<div><span>of it, reserves</span><b>{eur(rk['cap'])}</b></div>{strip}</div>")
+            parts.append(card(f"Risk, {rd:%A %d %b}", big + style(fig, 440, top=30) + kept
+                              + "<p class='note'>The trades are run through past forecast errors, as on the Day-ahead tab. "
+                                "The reserve income is known once Energinet's auction is done, so it moves the profit up "
+                                "without adding risk. Energy from activations is on the P&L tab, apart.</p>"))
+        paid = dict(zip(scored["date"], scored["split day"])) if scored is not None else {}
+        cap_paid = dict(zip(scored["date"], scored["capacity part"])) if scored is not None else {}
+        parts.append(card("What the battery did, every day", days_strip(days, paid, cap_paid)))
+
+    if len(ho_bf) or len(ho_live):
+        allh = pd.concat([ho_bf, ho_live]).sort_values("date")
+        fig = go.Figure(go.Scatter(x=[allh["date"].min() - DAY] + list(allh["date"]),
+                                   y=[0] + list(allh["split day"].cumsum()), mode="lines+markers",
+                                   name="Mix", line=dict(color=COL["hands-off"], width=2.5),
+                                   marker=dict(size=5),
+                                   hovertemplate="%{y:,.0f} €"))
+        fig.add_trace(go.Scatter(x=[allh["date"].min() - DAY] + list(allh["date"]),
+                                 y=[0] + list(allh["day-ahead only"].cumsum()), mode="lines",
+                                 name="Day-ahead only, same days", line=dict(color=COL["day-ahead only"], width=1.5),
+                                 hovertemplate="%{y:,.0f} €"))
+        fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
+        fig.update_xaxes(tickformat="%d %b")
+        s_ho = stats(ho_live.set_index("date")["split day"]) if len(ho_live) else None
+        rows = []
+        if s_ho:
+            rows.append((f"Live, since {ho_live['date'].min():%d %b}", COL["hands-off"], s_ho, np.nan))
+        if len(ho_bf):
+            rows.append(("Made afterwards", BEIGE, stats(ho_bf.set_index("date")["split day"]), np.nan))
+        if s_ho:
+            parts.append(f"""<div class='kpis'>
+{kpi(f"Since {ho_live['date'].min():%d %b}", eur(s_ho['total']), f"{eur(s_ho['a day'])} a day, {s_ho['days']} days", COL["hands-off"])}
+{kpi("Day-ahead only, same days", eur(ho_live['day-ahead only'].mean()), "a day", COL["day-ahead only"])}
+{kpi("Deepest drawdown", eur(s_ho['drawdown']), f"{pct(s_ho['profit days'])} of days with a profit", GREY)}
+{act_kpi("mix", allh.set_index("date")["split day"])}
+</div>""")
+        parts.append(card("Track record, added up after fees and wear", style(fig, 340)))
+        parts.append(card("Live and made afterwards", stats_table(rows, share=False)))
+    parts.append(NOTE.format(" Capacity is chosen before Energinet's 07:30 auctions on what is known then; day-ahead "
+                             "is planned on the price forecast in what is left. Days made afterwards use only what "
+                             "was known each morning and are kept in their own file."))
+    return "".join(parts)
 
 
 # ---------------------------------------------------------------- tab 4: p&l
