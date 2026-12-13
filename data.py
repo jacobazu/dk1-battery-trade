@@ -36,7 +36,7 @@ def live_prices():
     p = pd.read_csv(REPO + "live/prices_dk1_live.csv", parse_dates=["time"])
     new = eds_prices()
     if len(new):   # quarter-hours from energi data service where the file has nothing yet
-        new = new[new["time"] > p["time"].max()]
+        new = new[new["time"].dt.floor("h") > p["time"].max()]   # not the last hour's quarters again
         p = pd.concat([p[["time", "price"]], new], ignore_index=True)
     local = p["time"].dt.tz_convert("Europe/Copenhagen")
     p["date"] = local.dt.tz_localize(None).dt.normalize()
