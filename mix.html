@@ -1,0 +1,111 @@
+<style>
+#mx{font-size:16px}
+#mx h2{font-size:24px;font-weight:600;margin:8px 0 0;line-height:1.25}
+#mx .say{margin:6px 0 0;max-width:46em;color:inherit}
+#mx .top{min-height:92px}
+#mx .say i{display:inline-block;width:11px;height:11px;margin-right:5px}
+#mx svg{display:block;width:100%;overflow:visible}
+#mx svg rect{shape-rendering:crispEdges}
+#mx svg text{font-family:inherit;font-size:13px;fill:#6b645f}
+#mx-days{margin-top:34px}
+#mx .sum{margin:0 0 14px;max-width:46em;color:inherit}
+#mx .r{cursor:pointer}
+#mx .r:hover .bg,#mx .r.on .bg{fill:#f7f5f2}
+#mx .r.on .nm{fill:#1c1917;font-weight:600}
+#mx-all{font:inherit;color:#9a5b06;background:none;border:0;padding:8px 0;text-decoration:underline;cursor:pointer}
+#mx-tip{position:fixed;pointer-events:none;background:#fff;border:1px solid #e2dfdb;padding:7px 10px;font-size:13px;line-height:1.45;display:none;max-width:260px;z-index:10}
+</style>
+<div id="mx"><div class="top"><h2 id="mx-name"></h2><p class="say" id="mx-say"></p></div>
+<div id="mx-plan"></div>
+<div id="mx-days"><p class="sum" id="mx-sum"></p><div id="mx-list"></div><button id="mx-all"></button></div>
+<div id="mx-tip"></div></div>
+<script>
+(()=>{const D=/*DATA*/;
+const COL={"FCR":"#2f7d4f","aFRR up":"#d98cbd","mFRR up":"#4a3f9f"},INK="#1c1917",GREY="#6b645f",LINE="#e2dfdb",EMPTY="#f2f0ed";
+const P=D.products,$=i=>document.getElementById(i),hh=h=>String(h).padStart(2,"0");
+const eur=x=>(x<-.5?"−":"")+Math.abs(Math.round(x)).toLocaleString("en-GB")+" €";
+const day=(s,o)=>new Date(s+"T12:00").toLocaleDateString("en-GB",o);
+const T=.005,N=21;let sel=0,open=false;
+const main=(d,h)=>{const c=d.cap[h],m=Math.max(...c);return m<.05?null:P[c.indexOf(m)]};
+const same=(d,h)=>h<23&&main(d,h)&&main(d,h)===main(d,h+1)&&Math.abs(d.cap[h][P.indexOf(main(d,h))]-d.cap[h+1][P.indexOf(main(d,h))])<.02;
+const runs=f=>{const o=[];for(let h=0;h<24;h++){const k=f(h),l=o[o.length-1];l&&l.k===k?l.b=h+1:o.push({k,a:h,b:h+1})}return o.filter(r=>r.k)};
+const span=r=>hh(r.a)+" to "+hh(r.b%24);
+const list=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" and "+a[a.length-1];
+
+function say(d){
+  const held={};P.forEach((p,i)=>{const s=d.cap.reduce((a,c)=>a+c[i],0);if(s>.5)held[p]=s});
+  const r=Object.entries(held).sort((a,b)=>b[1]-a[1]).map(([p,s])=>`<i style="background:${COL[p]}"></i>${p} for ${Math.round(s)} hour${Math.round(s)===1?"":"s"}`);
+  const b=d.q.reduce((a,v)=>a-Math.min(v,0),0),s=d.q.reduce((a,v)=>a+Math.max(v,0),0);
+  let t=r.length?`Holds ${list(r)}. `:"";
+  t+=b+s<.05?"No day-ahead trades. ":`Buys ${b.toFixed(1)} MWh and sells ${s.toFixed(1)} day-ahead. `;
+  if(d.earned!=null)t+=`It earned <b>${eur(d.earned)}</b>`+(d.expected!=null?`, expected ${eur(d.expected)}.`:".");
+  else if(d.reserves!=null)t+=d.expected!=null?`Expected <b>${eur(d.expected)}</b>, 1 day in 20 under ${eur(d.bad)}.`:`The reserves pay <b>${eur(d.reserves)}</b>.`;
+  return t}
+
+// the day: the mw in each hour. sold above the band, bought below
+function plan(){
+  const d=D.days[sel],W=$("mx-plan").clientWidth,w=W/24,trade=d.q.some(v=>Math.abs(v)>=.05),B=76,U=trade?46:8,y0=U,y1=U+B;
+  let s="";
+  for(let h=0;h<24;h++){
+    s+=`<rect x="${h*w}" y="${y0}" width="${w-2}" height="${B}" fill="${EMPTY}"/>`;
+    let y=y1;d.cap[h].forEach((c,i)=>{if(c<T)return;const z=c*B;y-=z;s+=`<rect x="${h*w}" y="${y}" width="${same(d,h)?w+.5:w-2}" height="${z}" fill="${COL[P[i]]}"/>`});
+    const q=d.q[h];if(Math.abs(q)>=T){const z=Math.max(2,Math.abs(q)*40);s+=`<rect x="${h*w+w*.2}" y="${q>0?y0-2-z:y1+2}" width="${w*.6-2}" height="${z}" fill="${INK}"/>`}
+  }
+  runs(h=>main(d,h)).forEach(r=>{const x=(r.b-r.a)*w;if(x>r.k.length*8+14)s+=`<text x="${r.a*w+9}" y="${y1-11}" style="fill:${r.k==="aFRR up"?INK:"#fff"};font-size:14px;font-weight:600">${r.k}</text>`});
+  if(trade){const a=d.q.findIndex(v=>v>=.05),b=d.q.findIndex(v=>v<=-.05);
+    const t=(h,y,x)=>h<0?"":h>19?`<text x="${h*w+w*.1}" y="${y}" text-anchor="end">${x}</text>`:`<text x="${(h+1)*w}" y="${y}">${x}</text>`;
+    // the word goes in the first free hour beside the trades
+    const free=(h,g)=>{while(h<24&&g(d.q[h+1]||0))h++;return h};
+    s+=a<0?"":t(free(a,v=>v>=T),y0-10,"sold");s+=b<0?"":t(free(b,v=>v<=-T),y1+16,"bought")}
+  const yh=y1+(trade?58:20);
+  for(let h=0;h<24;h+=W<520?6:3)s+=`<text x="${h*w}" y="${yh}">${hh(h)}:00</text>`;
+  // price forecast under it
+  let H=yh+12;
+  if(d.f&&d.f.every(v=>v!=null)){
+    const t=H+22,z=70,lo=Math.min(...d.f,...(d.p||[]).filter(v=>v!=null)),hi=Math.max(...d.f,...(d.p||[]).filter(v=>v!=null)),y=v=>t+z-(v-lo)/(hi-lo||1)*z;
+    const step=a=>a.map((v,h)=>v==null?"":`${h?"L":"M"}${h*w},${y(v)}L${(h+1)*w-2},${y(v)}`).join("");
+    if(d.p&&d.p.every(v=>v!=null))s+=`<path d="${step(d.p)}" fill="none" stroke="#b9b2ab" stroke-width="2"/>`;
+    s+=`<path d="${step(d.f)}" fill="none" stroke="${INK}" stroke-width="2"/>`;
+    const m=d.f.indexOf(Math.max(...d.f)),n=d.f.indexOf(Math.min(...d.f));
+    s+=`<text x="${Math.min(W-30,Math.max(14,(m+.5)*w))}" y="${y(d.f[m])-7}" text-anchor="middle" style="fill:${INK}">${d.f[m]}</text><text x="${Math.min(W-30,Math.max(14,(n+.5)*w))}" y="${y(d.f[n])+17}" text-anchor="middle" style="fill:${INK}">${d.f[n]}</text>`;
+    s+=`<text x="0" y="${t+z+42}">${W<520?"":"Day-ahead price, "}€/MWh. Black: my forecast${d.p?". Grey: real price":""}</text>`;H=t+z+50}
+  for(let h=0;h<24;h++)s+=`<rect class="hit" data-d="${sel}" data-h="${h}" x="${h*w}" y="0" width="${w}" height="${H-26}" fill="transparent"/>`;
+  $("mx-plan").innerHTML=`<svg height="${H}" role="img" aria-label="Plan hour by hour">${s}</svg>`;
+  $("mx-name").textContent=day(d.d,{weekday:"long",day:"numeric",month:"long"})+(d.live?"":"*");$("mx-say").innerHTML=say(d);
+}
+
+// every day a row: the same band, small, and what it earned
+function rows(){
+  const W=$("mx-list").clientWidth,sm=W<620,L=sm?62:96,R=sm?88:250,B=W-L-R-14,w=B/24,rh=sm?18:21,bh=rh-7,n=open?D.days.length:N;
+  const max=Math.max(...D.days.map(d=>d.earned||0)),bx=L+B+14,bw=R-58,sc=v=>Math.max(0,v)/max*bw;
+  let s="",y=26;
+  for(let h=0;h<24;h+=6)s+=`<text x="${L+h*w}" y="14">${hh(h)}</text>`;
+  s+=`<text x="${bx}" y="14">${sm?"earned":"earned, tick: day-ahead only"}</text>`;
+  D.days.slice(0,n).forEach((d,i)=>{
+    let c=`<rect class="bg" x="0" y="${y-2.5}" width="${W}" height="${rh}" fill="transparent"/><text class="nm" x="0" y="${y+bh-2}">${day(d.d,sm?{day:"numeric",month:"short"}:{weekday:"short",day:"numeric",month:"short"})}${d.live?"":"*"}</text>`;
+    for(let h=0;h<24;h++){const x=L+h*w;c+=`<rect x="${x}" y="${y}" width="${w-1}" height="${bh}" fill="${EMPTY}"/>`;
+      let yy=y+bh;d.cap[h].forEach((v,j)=>{if(v<T)return;yy-=v*bh;c+=`<rect x="${x}" y="${yy}" width="${same(d,h)?w+.5:w-1.5}" height="${v*bh}" fill="${COL[P[j]]}"/>`});}
+    for(let h=0;h<24;h++){const q=d.q[h],x=L+h*w,bwid=sm?4:9;if(Math.abs(q)>=.1){const z=Math.max(4,Math.abs(q)*bh/2+1);c+=`<rect x="${x+(w-1-bwid)/2}" y="${q>0?y-2:y+bh+2-z}" width="${bwid}" height="${z}" fill="${INK}" stroke="#fff" stroke-width="1"/>`}}
+    if(d.earned!=null){c+=`<rect x="${bx}" y="${y+2}" width="${sc(d.earned)}" height="${bh-4}" fill="#b9b2ab"/><rect x="${bx+sc(d.da)-1}" y="${y-1}" width="2" height="${bh+2}" fill="${INK}"/><text x="${W}" y="${y+bh-2}" text-anchor="end" style="fill:${INK}">${eur(d.earned)}</text>`}
+    else c+=`<text x="${bx}" y="${y+bh-2}">not settled</text>`;
+    for(let h=0;h<24;h++)c+=`<rect class="hit" data-d="${i}" data-h="${h}" x="${L+h*w}" y="${y-2}" width="${w}" height="${rh}" fill="transparent"/>`;
+    s+=`<g class="r${i===sel?" on":""}" data-i="${i}">${c}</g>`;y+=rh});
+  $("mx-list").innerHTML=`<svg height="${y+4}" role="img" aria-label="Every day">${s}</svg>`;
+  $("mx-all").textContent=open?`only the last ${N} days`:`all ${D.days.length} days`;
+}
+const lv=D.days.filter(d=>d.live&&d.earned!=null),sum=k=>lv.reduce((a,d)=>a+d[k],0);
+if(lv.length)$("mx-sum").innerHTML=`In ${lv.length} live days it has earned <b>${eur(sum("earned"))}</b>, ${eur(sum("earned")/lv.length)} a day. Day-ahead only would have made ${eur(sum("da")/lv.length)} a day. Activations add about ${eur(D.act)} a day, not counted here.`;
+// hidden tabs have no width: draw when the tab is opened
+const draw=()=>{if(!$("mx-plan").clientWidth)return;plan();rows()};draw();addEventListener("resize",draw);
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setTimeout(draw,0)));
+$("mx-all").onclick=()=>{open=!open;rows()};
+$("mx-list").onclick=e=>{const r=e.target.closest("#mx .r");if(!r)return;sel=+r.dataset.i;draw();if($("mx-name").getBoundingClientRect().top<0)$("mx-name").scrollIntoView()};
+document.addEventListener("mousemove",e=>{const t=e.target,b=$("mx-tip");if(!t.classList||!t.classList.contains("hit")||!t.closest("#mx")){b.style.display="none";return}
+  const d=D.days[+t.dataset.d],h=+t.dataset.h,q=d.q[h],p=d.p?d.p[h]:null;
+  let x=`${day(d.d,{weekday:"short",day:"numeric",month:"short"})}, ${hh(h)} to ${hh((h+1)%24)}`;
+  P.forEach((k,i)=>{if(d.cap[h][i]>=T)x+=`<br>${k} ${d.cap[h][i].toFixed(2)} MW`});
+  if(Math.abs(q)>=T)x+=`<br>${q>0?"sold":"bought"} ${Math.abs(q).toFixed(2)} MWh${p!=null?` at ${p} €`:""}`;
+  if(d.hour)x+=`<br><b>${eur(d.hour[h])}</b> this hour`;
+  b.innerHTML=x;b.style.display="block";b.style.left=Math.min(e.clientX+14,innerWidth-b.offsetWidth-8)+"px";b.style.top=(e.clientY+16+b.offsetHeight>innerHeight?e.clientY-b.offsetHeight-10:e.clientY+16)+"px"});
+})();
+</script>
