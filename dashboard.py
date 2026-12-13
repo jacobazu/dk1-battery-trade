@@ -173,6 +173,11 @@ def split_days(caps):
     """each saved day: capacity (saved before the auctions) and the day-ahead plan in what is left, on the saved
     price forecast, the same plan live.py scores. a day whose forecast isn't out yet has no plan"""
     lv = load_live(caps["date"].min() - pd.Timedelta(days=1))
+    try:   # days the price repo later moved to its backfill file (16 oct)
+        bf = load_live(caps["date"].min() - pd.Timedelta(days=1), "forecasts_backfill.csv")
+        lv = pd.concat([lv, bf[~bf["date"].isin(set(lv["date"]))]])
+    except (FileNotFoundError, OSError):
+        pass
     out = {}
     for d, g in caps.groupby("date"):
         cap = g.sort_values("hour")[PRODUCTS].to_numpy(dtype=float)
@@ -229,29 +234,28 @@ def real_prices():
     return _REAL
 
 
-def hour_parts(d, x):
-    """per hour: reserve income and the day-ahead trade (MWh, price, € after fee and wear); None without real prices"""
+def hour_parts(d, x, total=None, cap_part=None):
+    """per hour: reserve income and the day-ahead trade (MWh, price, € after fee and wear); None without real prices.
+    with the saved day given, the hours add up to it"""
     rp = real_prices().get(d)
     if rp is None:
         return None
     r, p = rp
     q = x["q"] if x.get("q") is not None else np.zeros(24)
-    trade = q * p - COSTS["buy"] * np.abs(q) - (COSTS["sell"] - COSTS["buy"]) * np.clip(q, 0, None)
-    return np.nansum(np.clip(x["cap"], 0, None) * r, axis=1), q, p, trade
+    trade = np.nan_to_num(q * p - COSTS["buy"] * np.abs(q) - (COSTS["sell"] - COSTS["buy"]) * np.clip(q, 0, None))
+    res = np.nansum(np.clip(x["cap"], 0, None) * r, axis=1)
+    if total is not None and not pd.isna(total):
+        if cap_part is not None and not pd.isna(cap_part) and res.sum() > 0:
+            res = res * cap_part / res.sum()
+        rest = total - res.sum() - trade.sum()
+        if np.abs(q).sum() > 0:
+            trade = trade + rest * np.abs(q) / np.abs(q).sum()
+        elif res.sum() > 0:
+            res = res + rest * res / res.sum()
+    return res, q, p, trade
 
 
-def hour_earned(d, x):
-    """€ each hour earned: capacity held times the real reserve price, plus the day-ahead trade after fee and wear"""
-    rp = real_prices().get(d)
-    if rp is None:
-        return None
-    r, p = rp
-    q = x["q"] if x.get("q") is not None else np.zeros(24)
-    trade = q * p - COSTS["buy"] * np.abs(q) - (COSTS["sell"] - COSTS["buy"]) * np.clip(q, 0, None)
-    return np.nansum(np.clip(x["cap"], 0, None) * r, axis=1) + np.nan_to_num(trade)
-
-
-def days_strip(days, paid):
+def days_strip(days, paid, cap_paid=None):
     """every day as a row of 24 hours, coloured by what most of the 1 MW did. a smaller day-ahead trade in an hour
     that went to a reserve gets a triangle, up for a sale, down for a buy"""
     keys = list(SPLIT)
@@ -268,7 +272,7 @@ def days_strip(days, paid):
         name = f"{d:%a %d %b}   " + (eur(s) if s is not None else "not paid yet")
         names.append(name)
         z.append(top.tolist())
-        hp = hour_parts(d, x)
+        hp = hour_parts(d, x, s, (cap_paid or {}).get(d))
 
         def money(h):
             if hp is None:
@@ -596,7 +600,8 @@ def mix_tab():
                                 "The reserve income is known once Energinet's auction is done, so it moves the profit up "
                                 "without adding risk. Energy from activations is on the P&L tab, apart.</p>"))
         paid = dict(zip(scored["date"], scored["split day"])) if scored is not None else {}
-        parts.append(card("What the battery did, every day", days_strip(days, paid)))
+        cap_paid = dict(zip(scored["date"], scored["capacity part"])) if scored is not None else {}
+        parts.append(card("What the battery did, every day", days_strip(days, paid, cap_paid)))
 
     if len(ho_bf) or len(ho_live):
         allh = pd.concat([ho_bf, ho_live]).sort_values("date")
