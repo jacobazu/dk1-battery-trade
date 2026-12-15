@@ -26,7 +26,7 @@ strategy planned on the real prices.
 
 ## Live
 
-Day-ahead only since 13 Oct 2026, the mix since 15 Nov 2026, reserves only from 11 Dec 2026. Each plan is saved before the auction it is for.
+Day-ahead only since 13 Oct 2026, the mix since 15 Nov 2026, reserves only from 11 Dec 2026.
 Days made afterwards are kept in their own files.
 
 ## Assumptions

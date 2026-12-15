@@ -15,3 +15,13 @@ def test_live_prices_last_hour_not_doubled(tmp_path, monkeypatch):
     p = data.live_prices().set_index(["date", "hour"])["price"]
     assert p[(pd.Timestamp("2026-12-08"), 23)] == 201.99
     assert p[(pd.Timestamp("2026-12-09"), 0)] == 100
+
+
+def test_live_only_leaves_out_backfill():
+    d = pd.to_datetime
+    days = pd.DataFrame({"date": d(["2026-10-12", "2026-10-15", "2026-10-16", "2026-10-17", "2026-10-18"]),
+                         "kind": ["live", "live", "backfill", "live", "live"],
+                         "earned": [5.0, 10.0, 20.0, 30.0, None]})
+    got = data.live_only(days, d("2026-10-13"))
+    assert list(got["date"].dt.day) == [15, 17]
+    assert got["earned"].sum() == 40.0

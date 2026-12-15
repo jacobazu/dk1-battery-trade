@@ -10,7 +10,7 @@ from plotly.subplots import make_subplots
 
 from battery import SETUP, battery_schedule
 from costs import FEE, WEAR, cost_of, costs
-from data import load_all, load_live, wide
+from data import live_only, load_all, load_live, wide
 from opportunity.opportunity import PRODUCTS, plan
 from risk import error_matrix, error_scenarios, ewma_vol, has_history, tail_stats
 from risk_view import promise_strip, trade_chart
@@ -146,7 +146,7 @@ def trader_days():
 
 tr = trader_days()
 latest = tr["date"].max()
-tr_live = tr[tr["date"] >= LAUNCH].dropna(subset=["earned"])
+tr_live = live_only(tr, LAUNCH)   # backfilled days (16 oct) stay out of every live number
 tr_bt = tr[tr["date"] < LAUNCH].dropna(subset=["earned"])
 
 
@@ -363,7 +363,7 @@ def overview_tab(tabs):
 # ---------------------------------------------------------------- tab 1: day-ahead
 
 DAY = pd.Timedelta(days=1)
-NOTE = ("<p class='note'>Paper trading. Each plan is saved before the auction it is for.{}</p>")
+NOTE = ("<p class='note'>Paper trading.{}</p>")
 
 
 def no_forecast():
@@ -1002,7 +1002,6 @@ nxt = tr.iloc[-1]
 planned = nxt["date"] == latest and pd.isna(nxt["earned"])
 qn = np.where(np.abs(nxt["q"]) < 1e-6, 0, nxt["q"])
 position = f"Buy {hours(windows(qn < 0))}, sell {hours(windows(qn > 0))}" if (qn != 0).any() else "No trade"
-tr_live = tr_live[tr_live["kind"] == "live"]
 share_live = tr_live["earned"].sum() / tr_live["perfect"].sum()
 share_bt = tr_bt["earned"].sum() / tr_bt["perfect"].sum()
 desk = {

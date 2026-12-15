@@ -67,6 +67,12 @@ def load_all():
     return pd.concat([bt, live, bf]).sort_values(["date", "hour"]).reset_index(drop=True)
 
 
+def live_only(days, launch):
+    """scored days from launch on that came from the live file; backfilled days stay out"""
+    d = days[(days["date"] >= launch) & (days["kind"] == "live")]
+    return d.dropna(subset=["earned"])
+
+
 def wide(fc, col):
     """Days x 24 matrix of one column."""
     return fc.pivot(index="date", columns="hour", values=col).reindex(columns=range(24)).to_numpy()
