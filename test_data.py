@@ -25,3 +25,12 @@ def test_live_only_leaves_out_backfill():
     got = data.live_only(days, d("2026-10-13"))
     assert list(got["date"].dt.day) == [15, 17]
     assert got["earned"].sum() == 40.0
+
+
+def test_price_repo_with_or_without_slash(monkeypatch):
+    import importlib
+    for v in ("/srv/x/dk1-price-forecasting", "/srv/x/dk1-price-forecasting/"):
+        monkeypatch.setenv("PRICE_REPO", v)
+        assert importlib.reload(data).REPO == "/srv/x/dk1-price-forecasting/"
+    monkeypatch.delenv("PRICE_REPO")
+    assert importlib.reload(data).REPO.startswith("https://codeberg.org/jacobazu/dk1-price-forecasting/raw/branch/master/")
