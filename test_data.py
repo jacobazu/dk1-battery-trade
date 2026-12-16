@@ -33,4 +33,4 @@ def test_price_repo_with_or_without_slash(monkeypatch):
         monkeypatch.setenv("PRICE_REPO", v)
         assert importlib.reload(data).REPO == "/srv/x/dk1-price-forecasting/"
     monkeypatch.delenv("PRICE_REPO")
-    assert importlib.reload(data).REPO.startswith("https://codeberg.org/jacobazu/dk1-price-forecasting/raw/branch/master/")
+    assert importlib.reload(data).REPO.startswith("https://raw.githubusercontent.com/jacobazu/dk1-price-forecasting/master/")

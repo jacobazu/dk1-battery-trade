@@ -1,9 +1,9 @@
-"""Forecasts and prices from the price repo on Codeberg."""
+"""Forecasts and prices from the price repo on GitHub."""
 import os
 
 import pandas as pd
 
-REPO = (os.environ.get("PRICE_REPO") or "https://codeberg.org/jacobazu/dk1-price-forecasting/raw/branch/master").rstrip("/") + "/"
+REPO = (os.environ.get("PRICE_REPO") or "https://raw.githubusercontent.com/jacobazu/dk1-price-forecasting/master").rstrip("/") + "/"
 PARTS = ["bmtx", "learx", "xgbx"]  # the ensemble is their average
 MODELS = ["ensemble"] + PARTS      # the plan uses the ensemble, the others are compared
 

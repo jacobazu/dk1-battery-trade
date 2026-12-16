@@ -3,7 +3,7 @@
 A simulated 1 MW / 2 MWh battery in DK1, traded three ways on the same days, each using only what is known when it
 decides:
 
-- Day-ahead only: buys and sells on my [DK1 price forecast](https://codeberg.org/jacobazu/dk1-price-forecasting).
+- Day-ahead only: buys and sells on my [DK1 price forecast](https://github.com/jacobazu/dk1-price-forecasting).
 - Reserves only: held for Energinet, each day in the reserve (FCR, aFRR up or mFRR up) that paid most the day
   before.
 - Mix: at 07:30 the day before, capacity for Energinet hour by hour, then day-ahead in what is left.
