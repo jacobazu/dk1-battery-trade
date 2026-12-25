@@ -4,8 +4,8 @@ A simulated 1 MW / 2 MWh battery in DK1, traded three ways on the same days, eac
 decides:
 
 - Day-ahead only: buys and sells on my [DK1 price forecast](https://github.com/jacobazu/dk1-price-forecasting).
-- Reserves only: held for Energinet, each day in the reserve (FCR, aFRR up or mFRR up) that paid most the day
-  before.
+- Reserves only: held for Energinet, each day in the reserve (FCR, aFRR up or mFRR up) that would have paid it most
+  the day before.
 - Mix: at 07:30 the day before, capacity for Energinet hour by hour, then day-ahead in what is left.
 
 Page: [jacobq.dk/dk1-battery-trade](https://jacobq.dk/dk1-battery-trade/)
@@ -19,10 +19,10 @@ strategy planned on the real prices.
 | | € a day | Of perfect foresight |
 |---|---|---|
 | Day-ahead only | 170 | 85% |
-| Reserves only | 521 | 85% |
-| Mix | 604 | 75% |
-| Reserves only, with activations | 633 | 82% |
-| Mix, with activations | 682 | 67% |
+| Reserves only | 477 | 84% |
+| Mix | 550 | 74% |
+| Reserves only, with activations | 593 | 81% |
+| Mix, with activations | 633 | 66% |
 
 ## Live
 
@@ -37,8 +37,11 @@ Days made afterwards are kept in their own files.
   the activation price, bought back at the same quarter-hour's day-ahead price with the loss and wear. FCR is taken as
   energy-neutral.
 - Back at the charge it started with by midnight, at most one full cycle a day.
-- Left out: an aggregator's fee, Energinet's prequalification and the grid company's approval it waits on, bids that
-  don't clear.
+- Sells at most 0.8 MW of FCR, with half an hour of charge kept each way: Energinet's
+  [limits](https://en.energinet.dk/media/fm1pgsez/prequalification-of-units-and-agggegated-portfolios-november-2025.pdf)
+  for a battery this small (section 10.1). A full MW of aFRR or mFRR takes a recharging plan Energinet has approved,
+  with the same power kept free to buy the energy back.
+- Left out: an aggregator's fee, getting those approvals and the grid company's, bids that don't clear.
 
 ## Costs
 

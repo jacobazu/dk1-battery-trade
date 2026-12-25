@@ -1,5 +1,6 @@
 # Changes
 
+- 25 Dec 2026: at most 0.8 MW of FCR, Energinet's limit for this battery. It sold 1 MW before; reserves and mix are worked out again
 - 13 Dec 2026: FCR and aFRR up in colours that red-weak readers can tell from sell
 - 13 Dec 2026: the last hour of the newest day is no longer counted twice in the scores
 - 13 Dec 2026: the hours of 16 Oct and 8 Dec add up to the day again
