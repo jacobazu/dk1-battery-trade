@@ -4,6 +4,17 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 
 SETUP = {"cap_mwh": 2, "power_mw": 1, "eff_rt": 0.9, "max_cycle": 1}
 ALPHA = 0.05  # the worst 1 in 20 scenarios
+# energinet's limits for a battery this small (prequalification document, nov 2025, section 10.1)
+FCR_POWER, FCR_HOURS = 1.25, 0.5   # MW kept per MW of fcr sold, and hours of charge kept each way
+# the most it may sell, MW. a full MW of afrr or mfrr needs a recharging plan energinet has approved
+MOST = {"FCR": SETUP["power_mw"] / FCR_POWER, "aFRR up": SETUP["power_mw"], "mFRR up": SETUP["power_mw"]}
+
+
+def allowed(cap):
+    """saved capacity (24 x 3: FCR, aFRR up, mFRR up) cut to what the battery may sell"""
+    cap = np.clip(np.asarray(cap, dtype=float), 0, None)
+    use = cap @ [FCR_POWER, 1, 1] / SETUP["power_mw"]
+    return cap / np.maximum(use, 1)[:, None]
 
 
 def battery_schedule(price, setup=SETUP, scenarios=None, es_floor=None, costs=None):

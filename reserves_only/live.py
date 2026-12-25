@@ -1,7 +1,7 @@
 """Reserves only, live: the battery held for Energinet all day in one reserve, nothing else.
 
 Morning, before the capacity auctions close (07:30): tomorrow goes to the reserve (FCR, aFRR up or mFRR up) that paid
-most today, the full 1 MW every hour. Saved to reserves_only/live_choice.csv once and never changed; a run after 07:25
+most today, every hour as much as it may sell (battery.MOST). Saved to reserves_only/live_choice.csv once and never changed; a run after 07:25
 saves nothing. Every run also scores the days whose prices are out: the chosen reserve's real hourly prices, added up.
     python reserves_only/live.py
     python reserves_only/live.py --backfill     days from 13 Oct 2026 not saved live, made afterwards, own file
@@ -16,6 +16,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE.parent / "opportunity"))
+from battery import MOST  # noqa: E402
 from opportunity import PRODUCTS, reserve_prices  # noqa: E402
 
 CHOICE, SCORED = HERE / "live_choice.csv", HERE / "live_scored.csv"
@@ -35,7 +36,7 @@ def choose(res, d, made):
     known = {k: v for k, v in paid.items() if not np.isnan(v)}
     if not known:
         return None
-    return {"made_utc": made, "date": d, "reserve": max(known, key=known.get),
+    return {"made_utc": made, "date": d, "reserve": max(known, key=lambda k: known[k] * MOST[k]),
             **{f"{k} yesterday": round(v, 2) for k, v in paid.items()}}
 
 
@@ -46,13 +47,13 @@ def save(rows, path):
 
 
 def score(choice_file, out_file, res):
-    """every saved day whose chosen reserve has prices: what 1 MW all day earned"""
+    """every saved day whose chosen reserve has prices: what it earned all day"""
     if not choice_file.exists():
         return
     ch = pd.read_csv(choice_file, parse_dates=["date"])
     rows = []
     for r in ch.itertuples():
-        paid = day_totals(res, r.date)[r.reserve]
+        paid = day_totals(res, r.date)[r.reserve] * MOST[r.reserve]
         if not np.isnan(paid):
             rows.append({"date": r.date, "reserve": r.reserve, "paid": round(paid, 2)})
     old = pd.read_csv(out_file, parse_dates=["date"]) if out_file.exists() else pd.DataFrame(columns=["date"])

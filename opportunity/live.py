@@ -17,6 +17,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+from battery import allowed  # noqa: E402
 from data import live_prices, load_live  # noqa: E402
 from opportunity import PRODUCTS, da_value, plan, reserve_prices  # noqa: E402
 
@@ -86,7 +87,7 @@ def score(saved, res):
     rows = []
     for d in sorted(set(saved.date)):
         g = lv[lv.date == d].sort_values("hour")
-        cap = day(saved, d, PRODUCTS)
+        cap = allowed(day(saved, d, PRODUCTS))
         r_real = day(res, d, PRODUCTS) if d in set(res.date) else None
         if len(g) != 24 or g.actual.isna().any() or r_real is None:
             continue

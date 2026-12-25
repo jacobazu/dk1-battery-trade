@@ -2,7 +2,7 @@
 of the day. A yardstick for the live P&L, never a strategy.
 
 day-ahead only   the best day-ahead trade on the real prices
-reserves only    the one reserve that paid most that day, 1 MW all day
+reserves only    the one reserve that paid most that day, all day
 mix              reserves and day-ahead planned together on the real prices
 Each also with the energy from activations, counted on the capacity it held the same way as the live days
 (activation.py).
@@ -16,7 +16,7 @@ import pandas as pd
 
 import store
 from activation import inputs as activation_inputs, settle
-from battery import battery_schedule
+from battery import MOST, battery_schedule
 from costs import cost_of, costs
 from data import live_prices
 from opportunity.opportunity import PRODUCTS, da_value, plan
@@ -37,11 +37,12 @@ def main():
         if np.isnan(p).any() or np.isnan(r).all():
             continue
         q = battery_schedule(p, costs=C)
-        day = np.nansum(r, axis=0)
+        most = np.array([MOST[k] for k in PRODUCTS])
+        day = np.nansum(r, axis=0) * most
         day[np.isnan(r).all(axis=0)] = np.nan          # a reserve with no prices that day can't be chosen
         q_mix, cap = plan(p, np.nan_to_num(r, nan=-1e3))
         best = int(np.nanargmax(day))
-        one = np.zeros((24, 3)); one[:, best] = 1
+        one = np.zeros((24, 3)); one[:, best] = most[best]
         act = (lambda c: settle(c, acts[d])["activations"]) if d in acts else (lambda c: np.nan)
         rows.append({"date": d, "day-ahead only": p @ q - cost_of(q, C), "reserves only": np.nanmax(day),
                      "mix": da_value(q_mix, p) + float(np.nansum(cap * r)),

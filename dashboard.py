@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from battery import SETUP, battery_schedule
+from battery import MOST, SETUP, allowed, battery_schedule
 from costs import FEE, WEAR, cost_of, costs
 from data import live_only, load_all, load_live, wide
 from opportunity.opportunity import PRODUCTS, plan
@@ -30,6 +30,7 @@ CODE_ICON = ('<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor
              '.21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>')
 PLOTLY_JS = "https://cdn.jsdelivr.net/npm/plotly.js-dist-min@4.1.1/plotly.min.js"
 REPO = "https://github.com/jacobazu/dk1-battery-trade"
+LIMITS = "https://en.energinet.dk/media/fm1pgsez/prequalification-of-units-and-agggegated-portfolios-november-2025.pdf"
 LAUNCH = pd.Timestamp("2026-10-13")  # first day traded on a live forecast
 COSTS = costs()
 # one colour per strategy, everywhere on the page
@@ -178,14 +179,14 @@ def split_days(caps):
         pass
     out = {}
     for d, g in caps.groupby("date"):
-        cap = g.sort_values("hour")[PRODUCTS].to_numpy(dtype=float)
+        cap = allowed(g.sort_values("hour")[PRODUCTS])
         f = lv[lv.date == d].sort_values("hour")
         q = soc = None
         if len(f) == 24 and f.ensemble.notna().all():
             q, _, soc = plan(f.ensemble.to_numpy(), None, fix=cap, soc=True)
             q = np.where(np.abs(q) < 1e-6, 0, q)
         miss = g["missing"].dropna() if "missing" in g else pd.Series(dtype=str)
-        out[d] = {"cap": np.clip(cap, 0, None), "q": q, "soc": soc, "missing": miss.iloc[0] if len(miss) else "",
+        out[d] = {"cap": cap, "q": q, "soc": soc, "missing": miss.iloc[0] if len(miss) else "",
                   "backfill": g["kind"].iloc[0] == "backfill"}
     return out
 
@@ -454,21 +455,23 @@ def reserves_tab():
         return "<p class='note'>Starts with the first morning saved.</p>"
     parts = []
     nxt = ch.iloc[-1]
-    paid_y = {k: nxt[f"{k} yesterday"] for k in PRODUCTS}
+    paid_y = {k: nxt[f"{k} yesterday"] * MOST[k] for k in PRODUCTS}
+    mw = MOST[nxt["reserve"]]
     fig = go.Figure(go.Bar(x=PRODUCTS, y=[paid_y[k] for k in PRODUCTS], width=0.5,
                            marker_color=[SPLIT[k] if k == nxt["reserve"] else LINE for k in PRODUCTS],
                            text=[eur(v) for v in paid_y.values()], textposition="outside", cliponaxis=False,
-                           hovertemplate="%{x}: %{y:,.0f} € for 1 MW all day<extra></extra>"))
+                           customdata=[MOST[k] for k in PRODUCTS],
+                           hovertemplate="%{x}: %{y:,.0f} € for %{customdata:.1f} MW all day<extra></extra>"))
     fig.update_yaxes(ticksuffix=" €")
     day_paid = sc.loc[sc["date"] == nxt["date"], "paid"] if len(sc) else pd.Series(dtype=float)
     real = (f"<div><span>at the real prices</span><b style='color:{GREEN}'>{eur(day_paid.iloc[0])}</b></div>"
             if len(day_paid) else "")
     big = (f"<div class='big'><div><span>held for Energinet</span><b>{nxt['reserve']}</b></div>"
-           f"<div><span>1 MW, every hour</span><b>24 MW-hours</b></div>"
+           f"<div><span>{mw:g} MW, every hour</span><b>{24 * mw:g} MW-hours</b></div>"
            f"<div><span>paid yesterday</span><b>{eur(paid_y[nxt['reserve']])}</b></div>{real}</div>")
     parts.append(card(f"Plan for {nxt['date']:%A %d %b}", big + style(fig, 240, hover="closest")
-                      + "<p class='note'>Chosen before Energinet's 07:30 auctions: the reserve that paid most for 1 MW "
-                        "all day the day before.</p>"))
+                      + "<p class='note'>Chosen before Energinet's 07:30 auctions: the reserve that would have paid the "
+                        "battery most the day before.</p>"))
 
     if len(sc):
         fig = go.Figure(go.Scatter(x=[sc["date"].min() - DAY] + list(sc["date"]), y=[0] + list(sc["paid"].cumsum()),
@@ -504,7 +507,7 @@ def reserves_tab():
 </div>""")
         held = {}
         for r in ch.itertuples():
-            cap = np.zeros((24, 3)); cap[:, PRODUCTS.index(r.reserve)] = 1
+            cap = np.zeros((24, 3)); cap[:, PRODUCTS.index(r.reserve)] = MOST[r.reserve]
             held[r.date] = {"cap": cap, "q": None, "backfill": r.kind == "backfill"}
         parts.insert(1, card("What the battery did, every day", days_strip(held, dict(zip(sc["date"], sc["paid"])))))
         parts.append(card("Track record, added up", style(fig, 340)))
@@ -821,7 +824,7 @@ def backtest_tab():
 {card("€ a day, by month", month_chart)}
 {card(f"Holding 1 MW of aFRR up for an hour: what it costs and what it pays, {span}", cost_chart)}
 <p class='note'>Day-ahead only: buys and sells on the price forecast. Reserves only: each day the reserve that paid most
-the day before, the full MW all day. Mix: at 07:30 the day before, capacity on that day's prices, then day-ahead on the forecast in
+the day before, all day. Mix: at 07:30 the day before, capacity on that day's prices, then day-ahead on the forecast in
 what is left. Every plan uses only what was known when it was made. Quarter-hours; the days the clocks change are left
 out.</p>"""
 
@@ -834,8 +837,7 @@ def method_tab():
 started with by midnight. Three ways to use it:</p>
 <table>
 <tr><td>Day-ahead only</td><td>Buys and sells on the price forecast, before the 12:00 auction.</td></tr>
-<tr><td>Reserves only</td><td>Before 07:30 the day before: the one reserve that paid most that day, the full MW all
-day.</td></tr>
+<tr><td>Reserves only</td><td>Before 07:30 the day before: the one reserve that paid most that day, all day.</td></tr>
 <tr><td>Mix</td><td>Reserves hour by hour, then day-ahead in what is left.</td></tr>
 </table>
 <p>The mix's day:</p>
@@ -853,8 +855,10 @@ through the plan. The bad day is the worst 1 in 20 of those.</p>
 tariffs or taxes.</p>
 <p>Assumptions: the battery takes the market price and doesn't move it. Reserves pay the clearing price for capacity;
 energy from activations is counted apart, as "with activations": the battery's share of each call pro rata,
-paid the activation price, bought back at the same quarter-hour's day-ahead price with the loss and wear. Left out: an aggregator's fee, Energinet's prequalification and the grid
-company's approval it waits on, bids that don't clear.</p>
+paid the activation price, bought back at the same quarter-hour's day-ahead price with the loss and wear. A battery this small may sell {MOST["FCR"]:g} MW of FCR; a full MW of aFRR or mFRR takes a
+recharging plan Energinet has approved, with the same power kept free to buy the energy back
+(<a href="{LIMITS}">Energinet, section 10.1</a>). Left out: an aggregator's fee, getting those approvals and the grid
+company's, bids that don't clear.</p>
 <p>Data: <a href="https://www.energidataservice.dk">Energi Data Service</a> (Energinet).
 Code: <a href="{REPO}">GitHub</a>.</p>""")
 

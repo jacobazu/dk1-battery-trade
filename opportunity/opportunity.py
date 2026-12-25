@@ -16,7 +16,7 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from battery import SETUP  # noqa: E402
+from battery import FCR_HOURS, FCR_POWER, MOST, SETUP  # noqa: E402
 from costs import costs  # noqa: E402
 from data import load_all  # noqa: E402
 
@@ -66,7 +66,7 @@ def reserve_prices(start="2025-10-01"):
 
 def plan(price, res, force=None, cyclic=True, fix=None, setup=SETUP, c=C, soc=False):
     """Day-ahead plan and capacity per hour that earn the most at day-ahead `price` and reserve prices `res`
-    (24 x 3, € per MW and hour). force=(product, hour) holds exactly 1 MW of that product in that hour and nothing
+    (24 x 3, € per MW and hour). force=(product, hour) holds the most it may sell of that product in that hour and nothing
     else. Returns (net sale per hour, capacity 24 x 3)."""
     n, k = len(price), len(PRODUCTS)
     eff, cap, P = np.sqrt(setup["eff_rt"]), setup["cap_mwh"], setup["power_mw"]
@@ -88,12 +88,13 @@ def plan(price, res, force=None, cyclic=True, fix=None, setup=SETUP, c=C, soc=Fa
         add([(s[h], 1), (ch[h], -eff), (dis[h], 1 / eff), (prev[0], -1)], 0, 0)
         add([(ch[h], 1), (u[h], -P)], -np.inf, 0)
         add([(dis[h], 1), (u[h], P)], -np.inf, P)
-        add([(dis[h], 1), (r[h, F], 1), (r[h, A], 1), (r[h, M], 1)], -np.inf, P)   # power left for discharging
-        add([(ch[h], 1), (r[h, F], 1)], -np.inf, P)                                # and for charging (fcr)
-        # charge to deliver up for the full hour (fcr 15 minutes), after this hour's own sale
-        add([prev, (dis[h], -1 / eff), (r[h, A], -1 / eff), (r[h, M], -1 / eff), (r[h, F], -0.25 / eff)], 0, np.inf)
-        # room to take in 15 minutes of fcr down
-        add([prev, (ch[h], eff), (r[h, F], 0.25 * eff)], -np.inf, cap)
+        held = [(r[h, F], FCR_POWER), (r[h, A], 1), (r[h, M], 1)]
+        add([(dis[h], 1), *held], -np.inf, P)   # power left for discharging
+        add([(ch[h], 1), *held], -np.inf, P)    # and for charging: afrr and mfrr need it to buy back
+        # charge to deliver up for the full hour (fcr half an hour), after this hour's own sale
+        add([prev, (dis[h], -1 / eff), (r[h, A], -1 / eff), (r[h, M], -1 / eff), (r[h, F], -FCR_HOURS / eff)], 0, np.inf)
+        # room to take in half an hour of fcr down
+        add([prev, (ch[h], eff), (r[h, F], FCR_HOURS * eff)], -np.inf, cap)
     add([(dis[h], 1 / eff) for h in range(n)], -np.inf, cap * setup["max_cycle"])
     if cyclic:
         add([(s[n - 1], 1), (s0, -1)], 0, np.inf)
@@ -108,7 +109,7 @@ def plan(price, res, force=None, cyclic=True, fix=None, setup=SETUP, c=C, soc=Fa
     else:
         upper[r] = 0
         prod, hour = force
-        lower[r[hour, PRODUCTS.index(prod)]] = upper[r[hour, PRODUCTS.index(prod)]] = P
+        lower[r[hour, PRODUCTS.index(prod)]] = upper[r[hour, PRODUCTS.index(prod)]] = MOST[prod]
     if fix is not None:   # capacity already sold: only the day-ahead plan is left to choose
         lower[r] = upper[r] = np.asarray(fix)
     integer = np.zeros(nv); integer[u] = 1

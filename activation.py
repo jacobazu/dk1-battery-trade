@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 import store
-from battery import SETUP
+from battery import MOST, SETUP, allowed
 from costs import costs
 from opportunity.opportunity import PRODUCTS
 
@@ -83,14 +83,14 @@ def held(folder):
             if "remake" in c:
                 c = c[~c["remake"].fillna(False).astype(bool)]
             for d, g in c.groupby("date"):
-                out.setdefault(d, (g.sort_values("hour")[PRODUCTS].to_numpy(float), kind))
+                out.setdefault(d, (allowed(g.sort_values("hour")[PRODUCTS]), kind))
     else:
         for tail, kind in (("", "live"), ("_backfill", "backfill")):
             f = HERE / "reserves_only" / f"live_choice{tail}.csv"
             if not f.exists():
                 continue
             for r in pd.read_csv(f, parse_dates=["date"]).itertuples():
-                cap = np.zeros((24, 3)); cap[:, PRODUCTS.index(r.reserve)] = 1
+                cap = np.zeros((24, 3)); cap[:, PRODUCTS.index(r.reserve)] = MOST[r.reserve]
                 out.setdefault(r.date, (cap, kind))
     return out
 

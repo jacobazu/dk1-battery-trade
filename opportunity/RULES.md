@@ -17,11 +17,18 @@ charge, so in the split day the battery ends the day with at least the charge it
 
 ## Holding capacity, per hour
 
-- Power: day-ahead discharge plus capacity held for discharging ≤ 1 MW. FCR works both ways, so day-ahead charging
-  plus FCR ≤ 1 MW too.
+Energinet's limits for a battery that can run empty ([prequalification document, November
+2025](https://en.energinet.dk/media/fm1pgsez/prequalification-of-units-and-agggegated-portfolios-november-2025.pdf), section 10.1):
+
+- Power: each MW of FCR takes 1.25 MW, so at most 0.8 MW is sold. Day-ahead discharge plus what is held ≤ 1 MW.
+  Day-ahead charging plus what is held ≤ 1 MW too: FCR works both ways, and aFRR and mFRR need the same power free to
+  buy back the energy they deliver.
 - Charge: at the start of an hour the battery holds enough to deliver aFRR up and mFRR up for the full hour, and FCR for
-  15 minutes. For FCR it also keeps room to take in 15 minutes of charging.
-- Capacity can be any amount from 0 to 1 MW in each hour and product.
+  half an hour. For FCR it also keeps room to take in half an hour of charging.
+- aFRR and mFRR: up to 1 MW, with a recharging plan that Energinet has approved. Without one, 2 MWh is enough for 0.5 MW of
+  aFRR (4 hours) or 0.25 MW of mFRR (8 hours).
+- Up to the end of December 2026 the plans sold up to 1 MW of FCR and kept 15 minutes. Those saved choices stay as they
+  are, and are scored cut down to the limits above.
 - Price taker: capacity is paid the hourly clearing price. Activation energy is not paid or counted.
 
 ## Information, in two steps (corrected 12 November 2026, see below)

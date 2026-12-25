@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from battery import SETUP, battery_schedule
+from battery import MOST, SETUP, allowed, battery_schedule
 from costs import cost_of, costs
 from opportunity.opportunity import da_value, plan as old_plan
 from plan import hourly_to_steps, plan
@@ -87,3 +87,44 @@ def test_imbalance_runs_off_the_day_ahead_plan():
     assert np.all(np.abs(x["da"] + x["imb"]) <= SETUP["power_mw"] + 1e-6)
     # the same imbalance prices as day-ahead: nothing to add
     assert plan(p, imb=p, da_plan=first["da"])["value"] == pytest.approx(first["value"], rel=1e-6)
+
+
+EFF = np.sqrt(SETUP["eff_rt"])
+
+
+@pytest.mark.parametrize("i", range(6))
+def test_capacity_within_energinets_limits(i):
+    p, R = DAYS[i], RES[i]
+    q, cap, soc = old_plan(p, R, soc=True)
+    new = plan(p, R, end="start")
+    for q, cap, soc in ((q, cap, soc), (new["da"], new["cap"], new["soc"])):
+        held = cap @ [1.25, 1, 1]                              # fcr takes a quarter more power than it sells
+        assert np.all(held + np.abs(q) <= 1 + 1e-5)            # both ways: room to buy back what afrr and mfrr deliver
+        assert np.all(soc[:-1] * EFF >= cap @ [0.5, 1, 1] - 1e-5)
+        assert np.all(soc[:-1] + cap[:, 0] * 0.5 * EFF <= 2 + 1e-5)
+
+
+def test_only_fcr_is_eight_tenths():
+    R = np.zeros((24, 3)); R[:, 0] = 1000
+    assert np.allclose(old_plan(np.full(24, 50.0), R)[1][:, 0], 0.8, atol=1e-5)
+    assert np.allclose(plan(np.full(24, 50.0), R, end="start")["cap"][:, 0], 0.8, atol=1e-5)
+    assert MOST == {"FCR": 0.8, "aFRR up": 1, "mFRR up": 1}
+
+
+def test_activated_energy_can_be_bought_back_while_holding():
+    # 1 MW of afrr all day, called 10%: only the buyback charges, never more than what went out
+    R = np.zeros((24, 3)); R[:, 1] = 1000
+    act = np.zeros((24, 3)); act[:, 1] = 0.1
+    x = plan(np.full(24, 50.0), R, end="start", act=act, act_price=np.full((24, 3), 200.0), cycles=None)
+    assert np.allclose(x["cap"][:, 1], 1, atol=1e-5)
+    out, back = x["act"].cumsum() / EFF, -x["da"].cumsum() * EFF
+    assert np.all(back <= out + 1e-5) and back[-1] == pytest.approx(out[-1], abs=1e-4)
+
+
+def test_saved_capacity_is_cut_to_the_limits():
+    old = np.zeros((24, 3))
+    old[0], old[1], old[2], old[3] = [1, 0, 0], [0.5, 0.5, 0], [0, 1, 0], [0.4, 0, 0.2]
+    new = allowed(old)
+    assert np.allclose(new[:4], [[0.8, 0, 0], [0.5 / 1.125, 0.5 / 1.125, 0], [0, 1, 0], [0.4, 0, 0.2]])
+    assert np.allclose(allowed(new), new)
+    old_plan(DAYS[0], None, fix=new)                           # the day can be planned around it

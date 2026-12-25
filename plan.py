@@ -7,7 +7,7 @@ and opportunity.plan (day-ahead and capacity, back to the start charge).
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 
-from battery import SETUP
+from battery import FCR_HOURS, FCR_POWER, MOST, SETUP
 from costs import costs
 
 PRODUCTS = ["FCR", "aFRR up", "mFRR up"]
@@ -29,7 +29,7 @@ def plan(da, res=None, *, steps=None, end="empty", start=None, end_value=0.0, cy
     act_price  € per MWh activated, n x 3
     imb        imbalance price per step: the battery may run off its day-ahead plan and be paid this. Needs the
                day-ahead plan already made (da_plan, MWh per step, + = sell), as it is at the auction
-    fix        capacity already sold, 24 x 3. force=(product, hour): exactly the full MW there and no other capacity
+    fix        capacity already sold, 24 x 3. force=(product, hour): the most it may sell there and no other capacity
 
     Returns a dict: day-ahead and imbalance MWh per step (+ = sell), capacity 24 x 3 in MW, charge at the end of each
     step (start first), activated MWh per step, and the planned value in €."""
@@ -43,11 +43,13 @@ def plan(da, res=None, *, steps=None, end="empty", start=None, end_value=0.0, cy
     act_price = np.zeros((n, 3)) if act_price is None else np.nan_to_num(np.asarray(act_price, float))
 
     # per step: charge, discharge (MW), charging flag, charge at the end (MWh), day-ahead buy and sell, imbalance
-    # buy and sell (MW). per hour and product: capacity. one more: the charge at the start
+    # buy and sell (MW). per hour and product: capacity. one more: the charge at the start. per step: charging that
+    # buys back activated energy (MW)
     ch, dis, u, s, dab, das, imb_b, imb_s = (np.arange(n) + i * n for i in range(8))
     r = 8 * n + np.arange(24 * 3).reshape(24, 3)
     s0 = 8 * n + 72
-    nv = s0 + 1
+    back = s0 + 1 + np.arange(n)
+    nv = s0 + 1 + n
     rows, lo, hi = [], [], []
 
     def add(terms, a, b):
@@ -65,13 +67,17 @@ def plan(da, res=None, *, steps=None, end="empty", start=None, end_value=0.0, cy
         add([(dis[t], 1), (ch[t], -1), (das[t], -1), (dab[t], 1), (imb_s[t], -1), (imb_b[t], 1)], 0, 0)
         add([(ch[t], 1), (u[t], -P)], -np.inf, 0)
         add([(dis[t], 1), (u[t], P)], -np.inf, P)
-        add([(dis[t], 1), (r[h, F], 1), (r[h, A], 1), (r[h, M], 1)], -np.inf, P)   # power left for discharging
-        add([(ch[t], 1), (r[h, F], 1)], -np.inf, P)                                # and for charging (fcr)
-        # charge to deliver up for a full hour (fcr 15 minutes), after this step's own discharge
-        add([(prev, 1), (dis[t], -dt / eff), (r[h, A], -1 / eff), (r[h, M], -1 / eff), (r[h, F], -0.25 / eff)],
+        held = [(r[h, F], FCR_POWER), (r[h, A], 1), (r[h, M], 1)]
+        add([(dis[t], 1), *held], -np.inf, P)                  # power left for discharging
+        add([(ch[t], 1), (back[t], -1), *held], -np.inf, P)    # and for charging: what is held only buys back
+        # charge to deliver up for a full hour (fcr half an hour), after this step's own discharge
+        add([(prev, 1), (dis[t], -dt / eff), (r[h, A], -1 / eff), (r[h, M], -1 / eff), (r[h, F], -FCR_HOURS / eff)],
             0, np.inf)
-        # room to take in 15 minutes of fcr down
-        add([(prev, 1), (ch[t], dt * eff), (r[h, F], 0.25 * eff)], -np.inf, cap)
+        # room to take in half an hour of fcr down
+        add([(prev, 1), (ch[t], dt * eff), (r[h, F], FCR_HOURS * eff)], -np.inf, cap)
+        if (out > 0).any():   # never buys back more than has been delivered
+            add([(back[i], dt * eff) for i in range(t + 1)]
+                + [(r[hr[i], p], -out[i, p]) for i in range(t + 1) for p in range(3) if out[i, p] > 0], -np.inf, 0)
     if cycles is not None:
         add([(dis[t], dt / eff) for t in range(n)] + [(r[hr[t], p], max(out[t, p], 0)) for t in range(n) for p in range(3)],
             -np.inf, cap * cycles)
@@ -85,6 +91,7 @@ def plan(da, res=None, *, steps=None, end="empty", start=None, end_value=0.0, cy
     lower, upper = np.zeros(nv), np.full(nv, np.inf)
     upper[[*ch, *dis, *dab, *das, *imb_b, *imb_s]] = P
     upper[s], upper[s0], upper[u], upper[r] = cap, cap, 1, P
+    upper[back] = P if (out > 0).any() else 0
     if start is not None:
         lower[s0] = upper[s0] = start
     elif end != "start":
@@ -104,7 +111,7 @@ def plan(da, res=None, *, steps=None, end="empty", start=None, end_value=0.0, cy
     if force is not None:
         upper[r] = 0
         prod, h = force
-        lower[r[h, PRODUCTS.index(prod)]] = upper[r[h, PRODUCTS.index(prod)]] = P
+        lower[r[h, PRODUCTS.index(prod)]] = upper[r[h, PRODUCTS.index(prod)]] = MOST[prod]
     if fix is not None:
         lower[r] = upper[r] = np.asarray(fix, float)
 
