@@ -74,6 +74,7 @@ date,strategy,kind,MWh,paid,bought back,wear,activations
 2026-12-25,mix,live,0.06,35.81,11.19,1.29,23.33
 2026-12-26,mix,live,0.04,2.28,2.43,0.78,-0.94
 2026-12-27,mix,live,0.0,0.03,0.01,0.08,-0.06
+2026-12-28,mix,live,0.02,0.64,0.48,0.42,-0.26
 2026-10-13,reserves only,backfill,0.69,161.05,102.28,13.88,44.9
 2026-10-14,reserves only,backfill,1.1,353.08,225.53,22.07,105.49
 2026-10-15,reserves only,backfill,0.0,0.0,0.0,0.0,0.0
@@ -149,3 +150,4 @@ date,strategy,kind,MWh,paid,bought back,wear,activations
 2026-12-25,reserves only,live,0.0,0.0,0.0,0.0,0.0
 2026-12-26,reserves only,live,0.0,0.0,0.0,0.0,0.0
 2026-12-27,reserves only,live,0.0,0.0,0.0,0.0,0.0
+2026-12-28,reserves only,live,0.17,5.98,0.63,3.32,2.02
